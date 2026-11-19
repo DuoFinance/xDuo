@@ -1,0 +1,212 @@
+import fs from "fs";
+import path from "path";
+import hre, { ethers } from "hardhat";
+import {
+  X_LEGACY_FILE,
+  X_MODE_FILES,
+  findUiDeployedContractsDir,
+  loadDeployedAddresses,
+  xModeForNetwork,
+} from "./xContracts";
+
+/**
+ * Verify NeoX core-trio deployment sync:
+ *   1. deployed.<network>.json FACTORY/ROUTER/BONDING are valid;
+ *   2. on-chain code exists (enabled by default, disable with `--offline`);
+ *   3. Router.factory == FACTORY, DuoLaunch.uniswapFactory == FACTORY,
+ *      DuoLaunch.weth == WGAS (when the record has WGAS);
+ *   4. ui-v2 x_contracts.<mode>.json exactly matches the record;
+ *   5. ui-v2 x_contracts.json must equal the selfnet record (a public deployment must not overwrite it).
+ *
+ * Usage: npx hardhat run scripts/verifyDeploy.ts --network <anvil|neoxTestnet|neoxMainnet>
+ *       X_VERIFY_OFFLINE=1 ...  file-only validation, no RPC
+ */
+
+const CORE_KEYS = ["FACTORY", "ROUTER", "BONDING"] as const;
+const HASH = /^0x[0-9a-fA-F]{40}$/;
+const lower = (v: unknown) => String(v ?? "").trim().toLowerCase();
+
+function readJson(file: string): Record<string, string> | null {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, string>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function coreDiffs(
+  a: Record<string, string>,
+  b: Record<string, string>,
+): string[] {
+  const out: string[] = [];
+  for (const key of CORE_KEYS) {
+    if (lower(a[key]) !== lower(b[key])) {
+      out.push(`${key}: ${a[key] || "(empty)"} != ${b[key] || "(empty)"}`);
+    }
+  }
+  return out;
+}
+
+async function main() {
+  const mode = xModeForNetwork(hre.network.name);
+  if (!mode) {
+    console.log(
+      `[verifyDeploy] skip: ephemeral network "${hre.network.name}" has no ui-v2 mode file`,
+    );
+    return;
+  }
+  const offline = process.env.X_VERIFY_OFFLINE === "1";
+  const failures: string[] = [];
+  const log = (line: string) => console.log(line);
+
+  console.log(`[verifyDeploy] network: ${hre.network.name} -> mode ${mode}`);
+  const record = loadDeployedAddresses(hre.network.name);
+
+  for (const key of CORE_KEYS) {
+    const value = String(record[key] ?? "").trim();
+    if (!HASH.test(value)) {
+      failures.push(`deployed record ${key} missing or invalid: ${value || "(empty)"}`);
+    }
+  }
+
+  if (!offline) {
+    for (const key of CORE_KEYS) {
+      const value = String(record[key] ?? "").trim();
+      if (!HASH.test(value)) continue;
+      const code = await ethers.provider.getCode(value);
+      if (!code || code === "0x") {
+        failures.push(`no on-chain code at ${key}=${value}`);
+      } else {
+        log(`[verifyDeploy] on-chain exists OK ${key}=${value}`);
+      }
+    }
+
+    if (HASH.test(record.FACTORY ?? "") && HASH.test(record.ROUTER ?? "")) {
+      const router = new ethers.Contract(record.ROUTER, [
+        "function factory() view returns (address)",
+      ], ethers.provider);
+      try {
+        const factory = await router.factory();
+        if (lower(factory) !== lower(record.FACTORY)) {
+          failures.push(
+            `Router.factory() = ${factory}, record FACTORY = ${record.FACTORY}`,
+          );
+        } else {
+          log("[verifyDeploy] Router.factory() OK");
+        }
+      } catch (e) {
+        failures.push(
+          `Router.factory() read failed: ${e instanceof Error ? e.message : e}`,
+        );
+      }
+    }
+
+    if (HASH.test(record.BONDING ?? "")) {
+      const launch = new ethers.Contract(record.BONDING, [
+        "function uniswapFactory() view returns (address)",
+        "function weth() view returns (address)",
+      ], ethers.provider);
+      try {
+        const factory = await launch.uniswapFactory();
+        if (lower(factory) !== lower(record.FACTORY)) {
+          failures.push(
+            `DuoLaunch.uniswapFactory() = ${factory}, record FACTORY = ${record.FACTORY}`,
+          );
+        } else {
+          log("[verifyDeploy] DuoLaunch.uniswapFactory() OK");
+        }
+      } catch (e) {
+        failures.push(
+          `DuoLaunch.uniswapFactory() read failed: ${e instanceof Error ? e.message : e}`,
+        );
+      }
+      if (record.WGAS && HASH.test(record.WGAS)) {
+        try {
+          const weth = await launch.weth();
+          if (lower(weth) !== lower(record.WGAS)) {
+            failures.push(
+              `DuoLaunch.weth() = ${weth}, record WGAS = ${record.WGAS}`,
+            );
+          } else {
+            log("[verifyDeploy] DuoLaunch.weth() OK");
+          }
+        } catch (e) {
+          failures.push(
+            `DuoLaunch.weth() read failed: ${e instanceof Error ? e.message : e}`,
+          );
+        }
+      }
+    }
+  }
+
+  // ui-v2 mode file
+  const uiDir = findUiDeployedContractsDir();
+  const modeFile = X_MODE_FILES[mode];
+  const modePath = path.join(uiDir, modeFile);
+  const modeJson = readJson(modePath);
+  if (!modeJson) {
+    failures.push(`ui-v2 mode file is not readable: ${modePath}`);
+  } else {
+    const diffs = coreDiffs(record, modeJson);
+    if (diffs.length > 0) {
+      failures.push(
+        `ui-v2 ${modeFile} does not match the deployed record:\n  - ${diffs.join("\n  - ")}`,
+      );
+    } else {
+      log(`[verifyDeploy] ui-v2 ${modeFile} exact match OK`);
+    }
+  }
+
+  // ui-v2 selfnet fallback file
+  const selfnet = readJson(path.join(uiDir, X_MODE_FILES.selfnet));
+  const legacy = readJson(path.join(uiDir, X_LEGACY_FILE));
+  if (!legacy) {
+    failures.push(`ui-v2 ${X_LEGACY_FILE} is not readable`);
+  } else if (!selfnet) {
+    failures.push(
+      `ui-v2 ${X_MODE_FILES.selfnet} is not readable, cannot verify ${X_LEGACY_FILE}`,
+    );
+  } else {
+    const diffs = coreDiffs(selfnet, legacy);
+    if (diffs.length > 0) {
+      failures.push(
+        `ui-v2 ${X_LEGACY_FILE} must equal selfnet record:\n  - ${diffs.join("\n  - ")}`,
+      );
+    } else {
+      log(`[verifyDeploy] ui-v2 ${X_LEGACY_FILE} = selfnet OK`);
+    }
+  }
+
+  // Cross-mode duplicate check
+  const modes = ["selfnet", "testnet", "mainnet"] as const;
+  for (const other of modes) {
+    if (other === mode) continue;
+    const otherJson = readJson(path.join(uiDir, X_MODE_FILES[other]));
+    if (!otherJson) continue;
+    const hasCore = CORE_KEYS.every(
+      (k) => HASH.test(String(otherJson[k] ?? "").trim()),
+    );
+    if (!hasCore) continue;
+    if (coreDiffs(record, otherJson).length === 0 && CORE_KEYS.every((k) => HASH.test(String(record[k] ?? "").trim()))) {
+      failures.push(`${mode} and ${other} core trio are identical, possible cross-mode mix-up`);
+    }
+  }
+
+  if (failures.length > 0) {
+    console.error(`\n[verifyDeploy] failed (${failures.length}):`);
+    for (const f of failures) console.error(`- ${f}`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(
+    "\n[verifyDeploy] all checks passed: deployed record, ui-v2, legacy, and on-chain state are consistent.",
+  );
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
