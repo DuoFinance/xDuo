@@ -78,31 +78,59 @@ async function main() {
   const routerAddr = await router.getAddress();
   console.log("   Router:", routerAddr);
 
-  // 4. Deploy Pump (DuoLaunch)
-  console.log("4. Deploying DuoLaunch...");
+  // 4. Deploy the restricted factory used for sale pairs.
+  console.log("4. Deploying DuoLaunchFactory...");
+  const LaunchFactory = await ethers.getContractFactory(
+    "contracts/uniFactory/DuoLaunchFactory.sol:DuoLaunchFactory",
+  );
+  const launchFactory = await LaunchFactory.deploy(deployer.address);
+  await launchFactory.waitForDeployment();
+  const launchFactoryAddr = await launchFactory.getAddress();
+  console.log("   DuoLaunchFactory:", launchFactoryAddr);
+
+  // 5. Deploy the canonical Router02 against the restricted factory.
+  console.log("5. Deploying DuoLaunchRouter...");
+  const LaunchRouter = await ethers.getContractFactory(
+    "contracts/UniswapV2Router02.sol:UniswapV2Router02",
+  );
+  const launchRouter = await LaunchRouter.deploy(launchFactoryAddr, wgasAddr);
+  await launchRouter.waitForDeployment();
+  const launchRouterAddr = await launchRouter.getAddress();
+  console.log("   DuoLaunchRouter:", launchRouterAddr);
+
+  // 6. Deploy Pump (DuoLaunch)
+  console.log("6. Deploying DuoLaunch...");
   const Pump = await ethers.getContractFactory("contracts/duoLaunch/DuoLaunch.sol:DuoLaunch");
-  const pump = await Pump.deploy(factoryAddr, wgasAddr);
+  const pump = await Pump.deploy(launchFactoryAddr, wgasAddr);
   await pump.waitForDeployment();
   const pumpAddr = await pump.getAddress();
   console.log("   Pump:", pumpAddr);
 
-  // 5. Save local-only addresses (same uppercase schema as deployed.json).
+  // 7. Wire the one-time DuoLaunch address on the restricted factory.
+  await (await launchFactory.setDuoLaunch(pumpAddr)).wait();
+  console.log("   DuoLaunchFactory.duoLaunch:", await launchFactory.duoLaunch());
+
+  // 8. Save local-only addresses (same uppercase schema as deployed.json).
   //    deployed.json stays untouched: it is the frontend/deploy-scripts file
   //    and must not absorb Anvil addresses.
   const saved = {
     FACTORY: factoryAddr,
     ROUTER: routerAddr,
     BONDING: pumpAddr,
+    DUOLAUNCH_FACTORY: launchFactoryAddr,
+    DUOLAUNCH_ROUTER: launchRouterAddr,
     WGAS: wgasAddr,
     STAKING: typeof previousAnvil.STAKING === "string" ? previousAnvil.STAKING : "",
   };
   fs.writeFileSync(ANVIL_DEPLOYED_PATH, JSON.stringify(saved, null, 2) + "\n");
-  console.log(`\n5. Saved ${ANVIL_DEPLOYED_PATH}`);
+  console.log(`\n8. Saved ${ANVIL_DEPLOYED_PATH}`);
   console.log(JSON.stringify(saved, null, 2));
   const frontendAddresses: Record<string, string> = {
     FACTORY: factoryAddr,
     ROUTER: routerAddr,
     BONDING: pumpAddr,
+    DUOLAUNCH_FACTORY: launchFactoryAddr,
+    DUOLAUNCH_ROUTER: launchRouterAddr,
     WGAS: wgasAddr,
   };
   const stakingAddress = pickAddress(previousAnvil.STAKING);

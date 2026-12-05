@@ -173,6 +173,14 @@ contract DuoLaunch is IDuo, ReentrancyGuard {
         uint256 targetRaise,
         address creator
     ) internal returns (address token) {
+        // The factory must be wired to this DuoLaunch before any sale exists.
+        // This prevents launching with a permissionless factory where an
+        // attacker could pre-create/seed the graduation pair.
+        require(
+            IUniswapV2Factory(uniswapFactory).duoLaunch() == address(this),
+            "FACTORY_NOT_WIRED"
+        );
+
         require(graduationBps >= Constants.MIN_GRADUATION_BPS, "INVALID_GRADUATION_MIN");
         require(graduationBps <= Constants.MAX_GRADUATION_BPS, "INVALID_GRADUATION_MAX");
         require(targetRaise > 0, "INVALID_TARGET_RAISE");

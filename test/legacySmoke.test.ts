@@ -17,7 +17,7 @@ import {
   UniswapV2Factory__factory,
   UniswapV2Pair__factory,
   UniswapV2Router02__factory,
-  DuoLaunch__factory,
+  DuoLaunch__factory, DuoLaunchFactory__factory,
   TokenTemplate__factory
 } from "../typechain-types";
 
@@ -176,7 +176,7 @@ describe("Uni2 legacy NeoX smoke", function () {
     const weth = await WETH.deploy();
     await weth.waitForDeployment();
 
-    const factory: UniswapV2Factory = await new UniswapV2Factory__factory(owner).deploy(owner.address);
+    const factory: UniswapV2Factory = await new DuoLaunchFactory__factory(owner).deploy(owner.address);
     await factory.waitForDeployment();
 
     const router: UniswapV2Router02 = await new UniswapV2Router02__factory(owner).deploy(
@@ -187,6 +187,7 @@ describe("Uni2 legacy NeoX smoke", function () {
 
     // 2. Deploy DuoLaunch
     const duoLaunch: DuoLaunch = await new DuoLaunch__factory(owner).deploy(await factory.getAddress(), await weth.getAddress());
+    await (factory as any).setDuoLaunch(await duoLaunch.getAddress());
     await duoLaunch.waitForDeployment();
 
     // 3. Create sale with P = 80%

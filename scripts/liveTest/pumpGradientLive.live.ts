@@ -299,19 +299,29 @@ async function main() {
   // Check bytecode
   let code = await ethers.provider.getCode(deployed.BONDING);
   assert.notStrictEqual(code, "0x", `No Pump bytecode at ${deployed.BONDING}. Use --network anvil/neoxTestnet/neoxMainnet`);
-  code = await ethers.provider.getCode(deployed.FACTORY);
-  assert.notStrictEqual(code, "0x", `No Factory bytecode at ${deployed.FACTORY}`);
+  code = await ethers.provider.getCode(deployed.DUOLAUNCH_FACTORY);
+  assert.notStrictEqual(
+    code,
+    "0x",
+    `No Factory bytecode at ${deployed.DUOLAUNCH_FACTORY}`,
+  );
 
   const pumpArtifact = await hre.artifacts.readArtifact("contracts/duoLaunch/DuoLaunch.sol:DuoLaunch");
   pumpIface = new ethers.Interface(pumpArtifact.abi);
   const pump: any = await ethers.getContractAt(pumpArtifact.abi, deployed.BONDING);
-  const factory = await ethers.getContractAt(FACTORY_IFACE, deployed.FACTORY);
+  const factory = await ethers.getContractAt(
+    FACTORY_IFACE,
+    deployed.DUOLAUNCH_FACTORY,
+  );
   const wgas = deployed.WGAS;
 
   // Verify Pump config
   const pumpFactory = await pump.uniswapFactory();
   const pumpWeth = await pump.weth();
-  assert.strictEqual(pumpFactory.toLowerCase(), deployed.FACTORY.toLowerCase());
+  assert.strictEqual(
+    pumpFactory.toLowerCase(),
+    deployed.DUOLAUNCH_FACTORY.toLowerCase(),
+  );
   assert.strictEqual(pumpWeth.toLowerCase(), deployed.WGAS.toLowerCase());
   console.log("Pump config ✓\n");
 

@@ -102,7 +102,7 @@ async function main() {
   console.log(`  ${sale3[7] ? PASS : FAIL} Sale graduated: ${sale3[7]}`);
 
   // Get pair and show it's a normal Uniswap V2 pair
-  const factory = await ethers.getContractAt(["function getPair(address,address) view returns (address)"], d.FACTORY);
+  const factory = await ethers.getContractAt(["function getPair(address,address) view returns (address)"], d.DUOLAUNCH_FACTORY);
   const pairAddr = await factory.getPair(token3, d.WGAS);
   console.log(`  ${_I} Uniswap pair: ${pairAddr}`);
 

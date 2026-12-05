@@ -104,6 +104,37 @@ async function main() {
       }
     }
 
+    // New deployments wire DuoLaunch to the restricted sale-pair factory; older
+    // deployments used the canonical factory directly.
+    const expectedLaunchFactory =
+      record.DUOLAUNCH_FACTORY && HASH.test(record.DUOLAUNCH_FACTORY)
+        ? record.DUOLAUNCH_FACTORY
+        : record.FACTORY;
+
+    if (
+      record.DUOLAUNCH_ROUTER &&
+      HASH.test(record.DUOLAUNCH_ROUTER) &&
+      HASH.test(record.DUOLAUNCH_FACTORY ?? "")
+    ) {
+      const launchRouter = new ethers.Contract(record.DUOLAUNCH_ROUTER, [
+        "function factory() view returns (address)",
+      ], ethers.provider);
+      try {
+        const factory = await launchRouter.factory();
+        if (lower(factory) !== lower(record.DUOLAUNCH_FACTORY)) {
+          failures.push(
+            `DuoLaunchRouter.factory() = ${factory}, record DUOLAUNCH_FACTORY = ${record.DUOLAUNCH_FACTORY}`,
+          );
+        } else {
+          log("[verifyDeploy] DuoLaunchRouter.factory() OK");
+        }
+      } catch (e) {
+        failures.push(
+          `DuoLaunchRouter.factory() read failed: ${e instanceof Error ? e.message : e}`,
+        );
+      }
+    }
+
     if (HASH.test(record.BONDING ?? "")) {
       const launch = new ethers.Contract(record.BONDING, [
         "function uniswapFactory() view returns (address)",
@@ -111,9 +142,9 @@ async function main() {
       ], ethers.provider);
       try {
         const factory = await launch.uniswapFactory();
-        if (lower(factory) !== lower(record.FACTORY)) {
+        if (lower(factory) !== lower(expectedLaunchFactory)) {
           failures.push(
-            `DuoLaunch.uniswapFactory() = ${factory}, record FACTORY = ${record.FACTORY}`,
+            `DuoLaunch.uniswapFactory() = ${factory}, expected ${expectedLaunchFactory}`,
           );
         } else {
           log("[verifyDeploy] DuoLaunch.uniswapFactory() OK");
@@ -123,6 +154,26 @@ async function main() {
           `DuoLaunch.uniswapFactory() read failed: ${e instanceof Error ? e.message : e}`,
         );
       }
+      if (record.DUOLAUNCH_FACTORY && HASH.test(record.DUOLAUNCH_FACTORY)) {
+        const launchFactory = new ethers.Contract(record.DUOLAUNCH_FACTORY, [
+          "function duoLaunch() view returns (address)",
+        ], ethers.provider);
+        try {
+          const wired = await launchFactory.duoLaunch();
+          if (lower(wired) !== lower(record.BONDING)) {
+            failures.push(
+              `DuoLaunchFactory.duoLaunch() = ${wired}, record BONDING = ${record.BONDING}`,
+            );
+          } else {
+            log("[verifyDeploy] DuoLaunchFactory.duoLaunch() OK");
+          }
+        } catch (e) {
+          failures.push(
+            `DuoLaunchFactory.duoLaunch() read failed: ${e instanceof Error ? e.message : e}`,
+          );
+        }
+      }
+
       if (record.WGAS && HASH.test(record.WGAS)) {
         try {
           const weth = await launch.weth();

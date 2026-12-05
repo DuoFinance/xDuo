@@ -1,7 +1,7 @@
 import { expect } from "chai";
 import { ethers } from "hardhat";
 import type { DuoLaunch, TokenTemplate, UniswapV2Factory } from "../typechain-types";
-import { DuoLaunch__factory, TokenTemplate__factory, UniswapV2Factory__factory, UniswapV2Router02__factory } from "../typechain-types";
+import { DuoLaunch__factory, DuoLaunchFactory__factory, TokenTemplate__factory, UniswapV2Factory__factory, UniswapV2Router02__factory } from "../typechain-types";
 
 describe("Event Validation", function () {
   let owner: any, user: any;
@@ -19,9 +19,10 @@ describe("Event Validation", function () {
     const wethC = await WETH9.deploy();
     await wethC.waitForDeployment();
     weth = await wethC.getAddress();
-    factory = await new UniswapV2Factory__factory(owner).deploy(owner.address);
+    factory = await new DuoLaunchFactory__factory(owner).deploy(owner.address);
     await factory.waitForDeployment();
     duoLaunch = await new DuoLaunch__factory(owner).deploy(await factory.getAddress(), weth);
+    await (factory as any).setDuoLaunch(await duoLaunch.getAddress());
     await duoLaunch.waitForDeployment();
   });
 

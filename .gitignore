@@ -12,3 +12,6 @@ cache-forge/
 deployed.anvil.json
 deployed.testnet.json
 deployed.mainnet.json
+
+# Local research notes (kept out of the repo)
+/refactor.md

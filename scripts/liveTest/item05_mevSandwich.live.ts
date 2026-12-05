@@ -52,9 +52,9 @@ async function main() {
   const [deployer] = await ethers.getSigners();
   const d = loadDeployed();
   const pump = await ethers.getContractAt(PUMP, d.BONDING);
-  const router = await ethers.getContractAt(ROUTER, d.ROUTER);
+  const router = await ethers.getContractAt(ROUTER, d.DUOLAUNCH_ROUTER);
   const pumpAddr = d.BONDING;
-  const routerAddr = d.ROUTER;
+  const routerAddr = d.DUOLAUNCH_ROUTER;
 
   console.log(`\n${"=".repeat(60)}`);
   console.log("  Item 5: Multi-block MEV Sandwich After Graduation");
@@ -95,7 +95,7 @@ async function main() {
   const wgas = d.WGAS;
   const factory = await ethers.getContractAt(
     ["function getPair(address,address) view returns (address)"],
-    d.FACTORY
+    d.DUOLAUNCH_FACTORY
   );
   const pairAddr = await factory.getPair(token, wgas);
   console.log(`  ${_I} Pair: ${pairAddr}`);

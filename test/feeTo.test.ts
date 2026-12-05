@@ -2,7 +2,7 @@ import { expect } from "chai";
 import { ethers } from "hardhat";
 import type { DuoLaunch, TokenTemplate, UniswapV2Factory } from "../typechain-types";
 import {
-  DuoLaunch__factory, TokenTemplate__factory,
+  DuoLaunch__factory, DuoLaunchFactory__factory, TokenTemplate__factory,
   UniswapV2Factory__factory, UniswapV2Router02__factory,
 } from "../typechain-types";
 
@@ -25,7 +25,7 @@ describe("feeTo: protocol fee on buy/sell", function () {
     weth = await WETH.deploy();
     await weth.waitForDeployment();
 
-    factory = await new UniswapV2Factory__factory(owner).deploy(owner.address);
+    factory = await new DuoLaunchFactory__factory(owner).deploy(owner.address);
     await factory.waitForDeployment();
 
     const router = await new UniswapV2Router02__factory(owner).deploy(
@@ -34,6 +34,7 @@ describe("feeTo: protocol fee on buy/sell", function () {
     await router.waitForDeployment();
 
     duoLaunch = await new DuoLaunch__factory(owner).deploy(await factory.getAddress(), await weth.getAddress());
+    await (factory as any).setDuoLaunch(await duoLaunch.getAddress());
     await duoLaunch.waitForDeployment();
 
     const tx = await duoLaunch.createSale("FT", "FT", graduationBps, targetRaise, "", "", "", "");

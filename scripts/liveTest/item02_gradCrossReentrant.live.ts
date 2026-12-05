@@ -19,7 +19,7 @@ async function main() {
   const [deployer] = await ethers.getSigners();
   const d = loadDeployed();
   const pump = await ethers.getContractAt(PUMP_ABI, d.BONDING);
-  const factoryAddr = d.FACTORY;
+  const factoryAddr = d.DUOLAUNCH_FACTORY;
   const wgasAddr = d.WGAS;
 
   console.log(`\n${"=".repeat(60)}`);

@@ -6,6 +6,8 @@ import { saveDeployedAddresses, loadDeployedAddresses } from "./xContracts";
 const FACTORY_FQN = "contracts/UniswapV2Factory.sol:UniswapV2Factory";
 const ROUTER_FQN = "contracts/UniswapV2Router02.sol:UniswapV2Router02";
 const DUOLAUNCH_FQN = "contracts/duoLaunch/DuoLaunch.sol:DuoLaunch";
+const DUOLAUNCH_FACTORY_FQN =
+  "contracts/uniFactory/DuoLaunchFactory.sol:DuoLaunchFactory";
 
 async function main() {
   const [deployer] = await ethers.getSigners();
@@ -28,31 +30,15 @@ async function main() {
     throw new Error("Missing WGAS address for router deployment.");
   }
 
-  // Public networks: re-running `testnet:deploy` / `mainnet:deploy` would
-  // deploy a fresh Factory and orphan every pair the previous one knows.
-  // Refuse unless the operator explicitly opts in.
-  if (
-    hre.network.name === "neoxTestnet" ||
-    hre.network.name === "neoxMainnet"
-  ) {
-    const existing = loadDeployedAddresses(hre.network.name);
-    if (existing.FACTORY && existing.ROUTER && existing.BONDING) {
-      const code = await ethers.provider.getCode(existing.FACTORY);
-      if (code && code !== "0x") {
-        if (process.env.ALLOW_REDEPLOY !== "1") {
-          throw new Error(
-            `Refusing to redeploy on ${hre.network.name}: an on-chain trio already exists.\n` +
-              `  FACTORY=${existing.FACTORY}\n  ROUTER=${existing.ROUTER}\n  BONDING=${existing.BONDING}\n` +
-              `Redeploying creates a new Factory and orphans every existing pair.\n` +
-              `Set ALLOW_REDEPLOY=1 to override.`,
-          );
-        }
-        console.warn(
-          `[deploy] WARNING: ALLOW_REDEPLOY=1 — replacing the on-chain trio on ${hre.network.name}; old pairs will be orphaned.`,
-        );
-      }
-    }
-  }
+  const existing = loadDeployedAddresses(hre.network.name);
+  const allowFullRedeploy = process.env.ALLOW_REDEPLOY === "1";
+  const allowLaunchRedeploy =
+    process.env.ALLOW_LAUNCH_REDEPLOY === "1" || allowFullRedeploy;
+  const hasCode = async (address: string | undefined): Promise<boolean> => {
+    if (!address) return false;
+    const code = await ethers.provider.getCode(address);
+    return Boolean(code && code !== "0x");
+  };
 
   console.log("Network:", hre.network.name);
   console.log("Deployer:", deployer.address);
@@ -73,26 +59,116 @@ async function main() {
     8_000_000n,
   );
 
-  const Factory = await ethers.getContractFactory(FACTORY_FQN);
-  const factory = await Factory.deploy(deployer.address, factoryOverrides);
-  await factory.waitForDeployment();
-  const factoryAddress = await factory.getAddress();
-  console.log("Factory:", factoryAddress);
+  // Canonical Factory/Router: reuse an existing on-chain deployment by default.
+  // Adding the DuoLaunch migration factory must NOT orphan existing pairs.
+  // `ALLOW_REDEPLOY=1` is the explicit full reset (new canonical core).
+  let factoryAddress = existing.FACTORY;
+  if (!allowFullRedeploy && (await hasCode(factoryAddress))) {
+    console.log("Reusing canonical Factory:", factoryAddress);
+  } else {
+    if (allowFullRedeploy && factoryAddress) {
+      console.warn(
+        `[deploy] WARNING: ALLOW_REDEPLOY=1 — replacing canonical Factory ${factoryAddress}; old pairs will be orphaned.`,
+      );
+    }
+    const Factory = await ethers.getContractFactory(FACTORY_FQN);
+    const factory = await Factory.deploy(deployer.address, factoryOverrides);
+    await factory.waitForDeployment();
+    factoryAddress = await factory.getAddress();
+    console.log("Factory:", factoryAddress);
+    console.log(
+      "Factory tx:",
+      factory.deploymentTransaction()?.hash ?? "unknown",
+    );
+  }
+
+  let routerAddress = existing.ROUTER;
+  let reuseRouter = !allowFullRedeploy && (await hasCode(routerAddress));
+  if (reuseRouter && routerAddress) {
+    const routerCheck = new ethers.Contract(
+      routerAddress,
+      [
+        "function factory() view returns (address)",
+        "function WETH() view returns (address)",
+      ],
+      ethers.provider,
+    );
+    const [routerFactory, routerWeth] = await Promise.all([
+      routerCheck.factory(),
+      routerCheck.WETH(),
+    ]);
+    if (
+      routerFactory.toLowerCase() !== factoryAddress!.toLowerCase() ||
+      routerWeth.toLowerCase() !== chain.wgasAddress.toLowerCase()
+    ) {
+      console.warn(
+        "[deploy] existing Router does not point at the canonical Factory/WGAS; deploying a new canonical Router",
+      );
+      reuseRouter = false;
+    }
+  }
+  if (reuseRouter && routerAddress) {
+    console.log("Reusing canonical Router:", routerAddress);
+  } else {
+    const Router = await ethers.getContractFactory(ROUTER_FQN);
+    const router = await Router.deploy(
+      factoryAddress,
+      chain.wgasAddress,
+      routerOverrides,
+    );
+    await router.waitForDeployment();
+    routerAddress = await router.getAddress();
+    console.log("Router:", routerAddress);
+    console.log(
+      "Router tx:",
+      router.deploymentTransaction()?.hash ?? "unknown",
+    );
+  }
+
+  // Guard the launch stack separately: re-running the upgrade would deploy a
+  // new DuoLaunchFactory/DuoLaunch and orphan every existing sale. Use
+  // `ALLOW_LAUNCH_REDEPLOY=1` for an intentional sale-stack reset.
+  if (!allowLaunchRedeploy && (await hasCode(existing.DUOLAUNCH_FACTORY))) {
+    throw new Error(
+      `Refusing to replace the DuoLaunch stack on ${hre.network.name}: ` +
+        `DUOLAUNCH_FACTORY=${existing.DUOLAUNCH_FACTORY} already has code.\n` +
+        `Existing sales would be orphaned. Set ALLOW_LAUNCH_REDEPLOY=1 to override.`,
+    );
+  }
+
+  // Restricted factory for DuoLaunch sale pairs. Pair code, salt and init code
+  // hash are identical to the canonical factory, but only DuoLaunch can create
+  // a pair. The canonical Factory/Router stay untouched.
+  const DuoLaunchFactory = await ethers.getContractFactory(
+    DUOLAUNCH_FACTORY_FQN,
+  );
+  const duoLaunchFactory = await DuoLaunchFactory.deploy(
+    deployer.address,
+    factoryOverrides,
+  );
+  await duoLaunchFactory.waitForDeployment();
+  const duoLaunchFactoryAddress = await duoLaunchFactory.getAddress();
+  console.log("DuoLaunchFactory:", duoLaunchFactoryAddress);
   console.log(
-    "Factory tx:",
-    factory.deploymentTransaction()?.hash ?? "unknown",
+    "DuoLaunchFactory tx:",
+    duoLaunchFactory.deploymentTransaction()?.hash ?? "unknown",
   );
 
-  const Router = await ethers.getContractFactory(ROUTER_FQN);
-  const router = await Router.deploy(
-    factoryAddress,
+  // Canonical Router02, pointing at the restricted factory. No router code
+  // changes; pairFor uses the new factory address + canonical init code hash.
+  const LaunchRouter = await ethers.getContractFactory(ROUTER_FQN);
+  const launchRouter = await LaunchRouter.deploy(
+    duoLaunchFactoryAddress,
     chain.wgasAddress,
     routerOverrides,
   );
-  await router.waitForDeployment();
-  const routerAddress = await router.getAddress();
-  console.log("Router:", routerAddress);
-  console.log("Router tx:", router.deploymentTransaction()?.hash ?? "unknown");
+  await launchRouter.waitForDeployment();
+  const launchRouterAddress = await launchRouter.getAddress();
+  console.log("DuoLaunchRouter:", launchRouterAddress);
+  console.log(
+    "DuoLaunchRouter tx:",
+    launchRouter.deploymentTransaction()?.hash ?? "unknown",
+  );
 
   // deploy duoLaunch.cs
   const LaunchOverrides = await buildTxOverrides(
@@ -102,7 +178,7 @@ async function main() {
   );
   const Launch = await ethers.getContractFactory(DUOLAUNCH_FQN);
   const LaunchRes = await Launch.deploy(
-    factoryAddress,
+    duoLaunchFactoryAddress,
     chain.wgasAddress,
     LaunchOverrides,
   );
@@ -111,11 +187,41 @@ async function main() {
   console.log("DuoLaunch:", DuoLaunchAddress);
   console.log("tx:", LaunchRes.deploymentTransaction()?.hash ?? "unknown");
 
+  // Wire the one-time DuoLaunch address; also mirror the canonical feeTo.
+  const wireOverrides = await buildTxOverrides(
+    ethers.provider,
+    chain,
+    150_000n,
+  );
+  await duoLaunchFactory.setDuoLaunch(DuoLaunchAddress, wireOverrides);
+  const canonicalFactory = await ethers.getContractAt(
+    FACTORY_FQN,
+    factoryAddress,
+  );
+  const feeTo = await canonicalFactory.feeTo();
+  if (feeTo !== ethers.ZeroAddress) {
+    await duoLaunchFactory.setFeeTo(feeTo, wireOverrides);
+  }
+  console.log("DuoLaunchFactory.duoLaunch:", await duoLaunchFactory.duoLaunch());
+  console.log("DuoLaunchFactory.feeTo:", await duoLaunchFactory.feeTo());
+
+  // Keep the previous DuoLaunch address readable. Old sales stay on-chain
+  // there; the UI/indexer can still find them during the migration window.
+  const legacyBonding =
+    existing.LEGACY_BONDING ??
+    (existing.BONDING &&
+    existing.BONDING.toLowerCase() !== DuoLaunchAddress.toLowerCase()
+      ? existing.BONDING
+      : undefined);
+
   const saved = saveDeployedAddresses(
     {
       FACTORY: factoryAddress,
       ROUTER: routerAddress,
       BONDING: DuoLaunchAddress,
+      LEGACY_BONDING: legacyBonding,
+      DUOLAUNCH_FACTORY: duoLaunchFactoryAddress,
+      DUOLAUNCH_ROUTER: launchRouterAddress,
     },
     hre.network.name,
   );

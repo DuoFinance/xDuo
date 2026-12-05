@@ -72,7 +72,10 @@ async function main() {
   console.log(`   Pump: ${deployed.BONDING}`);
   console.log(`   uniswapFactory: ${pumpFactory}`);
   console.log(`   weth          : ${pumpWeth}`);
-  assert.strictEqual(pumpFactory.toLowerCase(), deployed.FACTORY.toLowerCase());
+  assert.strictEqual(
+    pumpFactory.toLowerCase(),
+    deployed.DUOLAUNCH_FACTORY.toLowerCase(),
+  );
   assert.strictEqual(pumpWeth.toLowerCase(), deployed.WGAS.toLowerCase());
   console.log("   Config ✓\n");
 
@@ -246,7 +249,10 @@ async function main() {
         }
 
         // pair registered in factory
-        const factory = await ethers.getContractAt(FACTORY_IFACE, deployed.FACTORY);
+        const factory = await ethers.getContractAt(
+          FACTORY_IFACE,
+          deployed.DUOLAUNCH_FACTORY,
+        );
         const fPair = await factory.getPair(tokenAddr, deployed.WGAS);
         assert.strictEqual(fPair.toLowerCase(), pairAddr.toLowerCase());
         console.log("   Factory registered ✓");

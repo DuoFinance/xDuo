@@ -1,7 +1,7 @@
 import { expect } from "chai";
 import { ethers } from "hardhat";
 import type { DuoLaunch } from "../typechain-types";
-import { DuoLaunch__factory, UniswapV2Factory__factory, UniswapV2Router02__factory } from "../typechain-types";
+import { DuoLaunch__factory, DuoLaunchFactory__factory, UniswapV2Factory__factory, UniswapV2Router02__factory } from "../typechain-types";
 
 describe("Precision Drift — accumulated K divergence", function () {
   let owner: any, user: any;
@@ -14,9 +14,10 @@ describe("Precision Drift — accumulated K divergence", function () {
     const wethC = await WETH9.deploy();
     await wethC.waitForDeployment();
     const weth = await wethC.getAddress();
-    const factory = await new UniswapV2Factory__factory(owner).deploy(owner.address);
+    const factory = await new DuoLaunchFactory__factory(owner).deploy(owner.address);
     await factory.waitForDeployment();
     duoLaunch = await new DuoLaunch__factory(owner).deploy(await factory.getAddress(), weth);
+    await (factory as any).setDuoLaunch(await duoLaunch.getAddress());
     await duoLaunch.waitForDeployment();
 
     const tx = await duoLaunch.createSale("DRIFT", "DRIFT", 8000, ethers.parseEther("1000"), "", "", "", "");

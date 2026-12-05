@@ -21,12 +21,13 @@ describe("DuoLaunch — static functions", function () {
     await weth.waitForDeployment();
     wethAddr = await weth.getAddress();
 
-    const Factory = await ethers.getContractFactory("UniswapV2Factory");
+    const Factory = await ethers.getContractFactory("DuoLaunchFactory");
     const factory = await Factory.deploy(owner.address);
     await factory.waitForDeployment();
     factoryAddr = await factory.getAddress();
 
     duoLaunch = await new DuoLaunch__factory(owner).deploy(factoryAddr, wethAddr);
+    await (factory as any).setDuoLaunch(await duoLaunch.getAddress());
     await duoLaunch.waitForDeployment();
   });
 

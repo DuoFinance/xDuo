@@ -9,6 +9,7 @@ import type {
 } from "../typechain-types";
 import {
   DuoLaunch__factory,
+  DuoLaunchFactory__factory,
   TokenTemplate__factory,
   UniswapV2Factory__factory,
   UniswapV2Router02__factory,
@@ -38,7 +39,7 @@ describe("DuoLaunch × Uniswap V2 Router Integration", function () {
     weth = await WETH.deploy();
     await weth.waitForDeployment();
 
-    factory = await new UniswapV2Factory__factory(owner).deploy(owner.address);
+    factory = await new DuoLaunchFactory__factory(owner).deploy(owner.address);
     await factory.waitForDeployment();
 
     router = await new UniswapV2Router02__factory(owner).deploy(
@@ -48,6 +49,7 @@ describe("DuoLaunch × Uniswap V2 Router Integration", function () {
     await router.waitForDeployment();
 
     duoLaunch = await new DuoLaunch__factory(owner).deploy(await factory.getAddress(), await weth.getAddress());
+    await (factory as any).setDuoLaunch(await duoLaunch.getAddress());
     await duoLaunch.waitForDeployment();
   }
 
@@ -393,7 +395,7 @@ describe("DuoLaunch × Uniswap V2 Router Integration", function () {
       const weth = await WETH.deploy();
       await weth.waitForDeployment();
 
-      const Factory = await ethers.getContractFactory("UniswapV2Factory");
+      const Factory = await ethers.getContractFactory("DuoLaunchFactory");
       const factory = await Factory.deploy(owner.address);
       await factory.waitForDeployment();
 
@@ -405,6 +407,7 @@ describe("DuoLaunch × Uniswap V2 Router Integration", function () {
       const duoLaunch = await new DuoLaunch__factory(owner).deploy(
         await factory.getAddress(), await weth.getAddress()
       );
+      await (factory as any).setDuoLaunch(await duoLaunch.getAddress());
       await duoLaunch.waitForDeployment();
 
       const totalSupply = ethers.parseEther("1000000000");

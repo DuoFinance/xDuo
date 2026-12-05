@@ -73,8 +73,14 @@ contract MockUniswapV2Pair {
 // ─── Mock Uniswap V2 Factory ────────────────────────────────
 contract MockUniswapV2Factory {
     address public feeTo;
+    address public duoLaunch;
     mapping(address => mapping(address => address)) public getPair;
+    function setDuoLaunch(address _duoLaunch) external {
+        require(duoLaunch == address(0), "ALREADY_SET");
+        duoLaunch = _duoLaunch;
+    }
     function createPair(address tokenA, address tokenB) external returns (address pair) {
+        require(msg.sender == duoLaunch, "ONLY_DUOLAUNCH");
         require(getPair[tokenA][tokenB] == address(0), "EXISTS");
         pair = address(new MockUniswapV2Pair(tokenA, tokenB));
         getPair[tokenA][tokenB] = pair;
@@ -167,6 +173,7 @@ contract DuoLaunchInvariants is Test {
         weth = new MockWETH();
         factory = new MockUniswapV2Factory();
         pump = new DuoLaunch(address(factory), address(weth));
+        factory.setDuoLaunch(address(pump));
 
         vm.deal(alice, 100_000 ether);
         vm.deal(bob,   100_000 ether);

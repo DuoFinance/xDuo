@@ -79,9 +79,16 @@ contract UniswapV2Pair {
 
 contract UniswapV2Factory {
     address public feeTo;
+    address public duoLaunch;
     mapping(address => mapping(address => address)) public getPair;
 
+    function setDuoLaunch(address _duoLaunch) external {
+        require(duoLaunch == address(0), "ALREADY_SET");
+        duoLaunch = _duoLaunch;
+    }
+
     function createPair(address tokenA, address tokenB) external returns (address pair) {
+        require(msg.sender == duoLaunch, "ONLY_DUOLAUNCH");
         require(getPair[tokenA][tokenB] == address(0), "EXISTS");
         require(tokenA != tokenB, "SAME");
         (address t0, address t1) = tokenA < tokenB ? (tokenA, tokenB) : (tokenB, tokenA);
@@ -128,6 +135,7 @@ contract DuoLaunchGraduationTest is Test {
 
         // Deploy DuoLaunch using the real WGAS address
         pump = new DuoLaunch(address(factory), WGAS);
+        factory.setDuoLaunch(address(pump));
 
         vm.deal(alice, 10_000 ether);
         vm.deal(bob,   10_000 ether);
@@ -263,34 +271,30 @@ contract DuoLaunchGraduationTest is Test {
         assertTrue(s.graduated, "should graduate on overshoot buy");
     }
 
-    // ─── Scenario 4:  Graduation with pre-existing pair ───────
+    // ─── Scenario 4:  Sale pair cannot be pre-created ─────────
 
     function test_Graduation_PreExistingPair() public {
         vm.prank(alice);
         tokenAddr = pump.createSale("PrePair", "PRE", P, SMALL_TARGET, "", "", "", "");
         token = TokenTemplate(tokenAddr);
 
-        // Pre-create the pair and add minimal liquidity
+        // Only DuoLaunch may create the sale pair; an attacker cannot.
+        vm.expectRevert(bytes("ONLY_DUOLAUNCH"));
         factory.createPair(tokenAddr, WGAS);
-        address pairAddr = factory.getPair(tokenAddr, WGAS);
-        assertTrue(pairAddr != address(0), "pair should exist before graduation");
+        assertEq(factory.getPair(tokenAddr, WGAS), address(0), "no pair before graduation");
 
-        // Donate some tokens to the pair (simulating a front-runner)
-        _buy(alice, 0.01 ether);
-        uint256 someTokens = token.balanceOf(alice) / 10;
-        vm.prank(alice);
-        token.transfer(pairAddr, someTokens);
-
-        // Graduation should still succeed (no DoS via pre-existing pair)
+        // Graduation creates the pair itself and burns 100% of the LP.
         _buyToGraduation(alice);
 
         SaleData memory s = _sale();
-        assertTrue(s.graduated, "should graduate despite pre-existing pair");
+        assertTrue(s.graduated, "should graduate");
 
-        // LP mint should succeed
+        address pairAddr = factory.getPair(tokenAddr, WGAS);
+        assertTrue(pairAddr != address(0), "pair created at graduation");
         IUniswapV2PairLike pair = IUniswapV2PairLike(pairAddr);
         (uint112 r0, uint112 r1,) = pair.getReserves();
         assertTrue(r0 > 0 && r1 > 0, "reserves should be non-zero");
+        assertEq(pair.balanceOf(address(0)), pair.totalSupply(), "100% LP burned");
     }
 
     // ─── Scenario 5:  Graduation price continuity ─────────────

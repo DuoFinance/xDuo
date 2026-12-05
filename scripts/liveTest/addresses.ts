@@ -20,6 +20,9 @@ export type DeployedAddresses = {
   FACTORY: string;
   ROUTER: string;
   BONDING: string;
+  /** Restricted factory + router for DuoLaunch sale pairs (new deployments). */
+  DUOLAUNCH_FACTORY: string;
+  DUOLAUNCH_ROUTER: string;
   WGAS: string;
   STAKING: string;
   USDT?: string;
@@ -85,6 +88,9 @@ export function loadDeployed(network: string = hre.network.name): DeployedAddres
   const FACTORY = pick("FACTORY");
   const ROUTER = pick("ROUTER");
   const BONDING = pick("BONDING");
+  // Older deployments wired DuoLaunch directly to the canonical factory.
+  const DUOLAUNCH_FACTORY = pick("DUOLAUNCH_FACTORY") ?? FACTORY;
+  const DUOLAUNCH_ROUTER = pick("DUOLAUNCH_ROUTER") ?? ROUTER;
   const WGAS = pick("WGAS", "WGAS_ADDRESS") ?? envWgas(network);
 
   const missing = (
@@ -108,6 +114,8 @@ export function loadDeployed(network: string = hre.network.name): DeployedAddres
     FACTORY: FACTORY!,
     ROUTER: ROUTER!,
     BONDING: BONDING!,
+    DUOLAUNCH_FACTORY: DUOLAUNCH_FACTORY!,
+    DUOLAUNCH_ROUTER: DUOLAUNCH_ROUTER!,
     WGAS: WGAS!,
     STAKING: pick("STAKING") ?? "",
     USDT: pick("USDT"),

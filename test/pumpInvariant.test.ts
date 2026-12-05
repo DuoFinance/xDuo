@@ -4,7 +4,7 @@ import type {
   DuoLaunch, TokenTemplate, UniswapV2Factory, UniswapV2Router02, UniswapV2Pair
 } from "../typechain-types";
 import {
-  DuoLaunch__factory, TokenTemplate__factory,
+  DuoLaunch__factory, DuoLaunchFactory__factory, TokenTemplate__factory,
   UniswapV2Factory__factory, UniswapV2Router02__factory,
   UniswapV2Pair__factory,
 } from "../typechain-types";
@@ -28,7 +28,7 @@ describe("DuoLaunch Invariants & Boundary Tests", function () {
     weth = await WETH.deploy();
     await weth.waitForDeployment();
 
-    const factory: UniswapV2Factory = await new UniswapV2Factory__factory(owner).deploy(owner.address);
+    const factory: UniswapV2Factory = await new DuoLaunchFactory__factory(owner).deploy(owner.address);
     await factory.waitForDeployment();
 
     const router: UniswapV2Router02 = await new UniswapV2Router02__factory(owner).deploy(
@@ -37,6 +37,7 @@ describe("DuoLaunch Invariants & Boundary Tests", function () {
     await router.waitForDeployment();
 
     duoLaunch = await new DuoLaunch__factory(owner).deploy(await factory.getAddress(), await weth.getAddress());
+    await (factory as any).setDuoLaunch(await duoLaunch.getAddress());
     await duoLaunch.waitForDeployment();
 
     const tx = await duoLaunch.createSale("T", "T", graduationBps, ethers.parseEther("1000"), "", "", "", "");
@@ -481,36 +482,24 @@ describe("DuoLaunch Invariants & Boundary Tests", function () {
     });
   });
 
-  // ─── SECURITY: pre-existing pair liquidity handled safely ──
-  describe("Security: pre-existing pair liquidity handled safely", function () {
-    it("graduation succeeds even if pair has pre-existing liquidity (no DoS)", async function () {
+  // ─── SECURITY: unauthorized pair creation blocked ─────────
+  describe("Security: unauthorized pair creation blocked", function () {
+    it("only DuoLaunch can create the sale pair; graduation creates and burns 100% LP", async function () {
       await deploy(8000);
       const factoryAddr = await duoLaunch.uniswapFactory();
       const factory = UniswapV2Factory__factory.connect(factoryAddr, owner);
 
-      // User1 buys some tokens first (needed for donation)
-      await duoLaunch.connect(user1).buy(tokenAddr, 0n, { value: ethers.parseEther("1") });
-      const user1Bal = await token.balanceOf(user1.address);
-      expect(user1Bal).to.be.gt(0n);
+      // A non-DuoLaunch caller cannot create the sale pair.
+      await expect(
+        factory.createPair(tokenAddr, await weth.getAddress())
+      ).to.be.revertedWith("UniswapV2: ONLY_DUOLAUNCH");
 
-      // Pre-create the pair and donate tokens + WETH (simulating attack)
-      await factory.createPair(tokenAddr, await weth.getAddress());
-      const pairAddr = await factory.getPair(tokenAddr, await weth.getAddress());
-      const pair = UniswapV2Pair__factory.connect(pairAddr, owner);
+      // No pair exists before graduation.
+      expect(
+        await factory.getPair(tokenAddr, await weth.getAddress())
+      ).to.equal(ethers.ZeroAddress);
 
-      // Donate tokens (from user1) and WETH (from owner) to the pair
-      const donateAmount = user1Bal / 10n;
-      await token.connect(user1).transfer(pairAddr, donateAmount);
-      await weth.deposit({ value: ethers.parseEther("1") });
-      await weth.transfer(pairAddr, ethers.parseEther("1"));
-      // Mint LP tokens to make reserves non-zero
-      await pair.mint(owner.address);
-
-      const [r0Before, r1Before] = await pair.getReserves();
-      expect(r0Before).to.not.equal(0n);
-      expect(r1Before).to.not.equal(0n);
-
-      // Graduation should still succeed (no DoS)
+      // Graduation creates the pair through DuoLaunch.
       await ethers.provider.send("hardhat_setBalance", [
         owner.address, "0x1000000000000000000000"
       ]);
@@ -521,20 +510,21 @@ describe("DuoLaunch Invariants & Boundary Tests", function () {
         .find((p: any) => p?.name === "SaleGraduated");
       expect(gradLog).to.not.be.undefined;
 
-      // Verify sale graduated
       const sale = await duoLaunch.getSale(tokenAddr);
       expect(sale.graduated).to.equal(true);
 
-      // LP tokens should be burned (sent to address(0))
-      // pair.totalSupply() includes the pre-existing LP + new LP
-      // The new LP from DuoLaunch's mint goes to address(0)
-      const lpBalancePump = await pair.balanceOf(await duoLaunch.getAddress());
-      expect(lpBalancePump).to.equal(0n);
+      const pairAddr = await factory.getPair(tokenAddr, await weth.getAddress());
+      expect(pairAddr).to.not.equal(ethers.ZeroAddress);
+      const pair = UniswapV2Pair__factory.connect(pairAddr, owner);
 
-      // Both reserves should be non-zero after graduation
+      const supply = await pair.totalSupply();
+      expect(supply).to.be.gt(0n);
+      expect(await pair.balanceOf(await duoLaunch.getAddress())).to.equal(0n);
+      expect(await pair.balanceOf(ethers.ZeroAddress)).to.equal(supply);
+
       const [r0After, r1After] = await pair.getReserves();
-      expect(r0After).to.be.gt(r0Before);
-      expect(r1After).to.be.gt(r1Before);
+      expect(r0After).to.be.gt(0n);
+      expect(r1After).to.be.gt(0n);
     });
   });
 
@@ -623,13 +613,14 @@ describe("DuoLaunch Invariants & Boundary Tests", function () {
       const WETH = await ethers.getContractFactory("WETH9");
       weth = await WETH.deploy();
       await weth.waitForDeployment();
-      const factory = await new UniswapV2Factory__factory(owner).deploy(owner.address);
+      const factory = await new DuoLaunchFactory__factory(owner).deploy(owner.address);
       await factory.waitForDeployment();
       const router = await new UniswapV2Router02__factory(owner).deploy(
         await factory.getAddress(), await weth.getAddress()
       );
       await router.waitForDeployment();
       duoLaunch = await new DuoLaunch__factory(owner).deploy(await factory.getAddress(), await weth.getAddress());
+      await (factory as any).setDuoLaunch(await duoLaunch.getAddress());
       await duoLaunch.waitForDeployment();
 
       const tx = await duoLaunch.createAndBuy("CB", "CB", bps, targetRaise, 0n, "", "", "", "", { value: buyValue });

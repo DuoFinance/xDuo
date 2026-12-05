@@ -73,7 +73,7 @@ async function main() {
   const graduated = sale[7];
 
   if (graduated) {
-    const factory = await ethers.getContractAt(["function getPair(address,address) view returns (address)"], d.FACTORY);
+    const factory = await ethers.getContractAt(["function getPair(address,address) view returns (address)"], d.DUOLAUNCH_FACTORY);
     const pairAddr = await factory.getPair(token, d.WGAS);
     const pair = await ethers.getContractAt(
       ["function getReserves() view returns (uint112,uint112,uint32)", "function balanceOf(address) view returns (uint256)"],

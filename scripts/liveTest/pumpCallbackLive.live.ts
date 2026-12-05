@@ -22,7 +22,7 @@ async function getPump() {
   return {
     pump: await ethers.getContractAt(PUMP_ABI, d.BONDING),
     pumpAddr: d.BONDING,
-    factoryAddr: d.FACTORY,
+    factoryAddr: d.DUOLAUNCH_FACTORY,
     wgasAddr: d.WGAS,
   };
 }
@@ -143,33 +143,26 @@ async function main() {
     ["function createPair(address,address) returns (address)", "function getPair(address,address) view returns (address)"],
     factoryAddr
   );
-  if ((await factory.getPair(t3, wgasAddr)) === ethers.ZeroAddress) {
+  try {
     await (await factory.createPair(t3, wgasAddr)).wait();
-    _log(PASS, "Pre-created pair");
+    _log(FAIL, "Unauthorized pair creation should revert");
+  } catch {
+    _log(PASS, "Unauthorized pre-create rejected");
   }
-  const pairAddr = await factory.getPair(t3, wgasAddr);
+  _log(
+    (await factory.getPair(t3, wgasAddr)) === ethers.ZeroAddress ? PASS : FAIL,
+    "No pair before graduation",
+  );
 
   const t3PreBuy = await buyEOA(pump, t3, ONE * 5n);
   _log(t3PreBuy > 0n ? PASS : FAIL, `  Pre-bought ${ethers.formatEther(t3PreBuy)} tokens`);
-
-  const t3c = new ethers.Contract(t3, ERC20, deployer);
-  const t3bal = await t3c.balanceOf(deployer.address);
-  if (t3bal > 0n) {
-    const wgas = await ethers.getContractAt(
-      ["function deposit() payable", "function transfer(address,uint256) returns (bool)", "function balanceOf(address) view returns (uint256)"],
-      wgasAddr
-    );
-    await (await wgas.deposit({ value: ONE / 100n })).wait();
-    await (await wgas.transfer(pairAddr, ONE / 100n)).wait();
-    await t3c.transfer(pairAddr, t3bal / 2n);
-    _log(PASS, "Seeded pre-created pair with LP");
-  }
 
   const b3 = await buyEOA(pump, t3, ONE * 60n);
   _log(b3 > 0n ? PASS : FAIL, `  Grad buy: ${ethers.formatEther(b3)} tokens`);
   const s3 = await pump.getSale(t3);
   _log(s3[7] ? PASS : FAIL, `  Graduated: ${s3[7]}`);
 
+  const pairAddr = await factory.getPair(t3, wgasAddr);
   const pair = await ethers.getContractAt(
     ["function getReserves() view returns (uint112,uint112,uint32)", "function totalSupply() view returns (uint256)", "function balanceOf(address) view returns (uint256)"],
     pairAddr
