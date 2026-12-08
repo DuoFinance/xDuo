@@ -10,19 +10,24 @@ import {
 } from "./xContracts";
 
 /**
- * Verify NeoX core-trio deployment sync:
+ * Verify NeoX core + launch deployment sync:
  *   1. deployed.<network>.json FACTORY/ROUTER/BONDING are valid;
- *   2. on-chain code exists (enabled by default, disable with `--offline`);
- *   3. Router.factory == FACTORY, DuoLaunch.uniswapFactory == FACTORY,
- *      DuoLaunch.weth == WGAS (when the record has WGAS);
- *   4. ui-v2 x_contracts.<mode>.json exactly matches the record;
- *   5. ui-v2 x_contracts.json must equal the selfnet record (a public deployment must not overwrite it).
+ *   2. DUOLAUNCH_FACTORY/DUOLAUNCH_ROUTER are valid when the record has them;
+ *   3. on-chain code exists (enabled by default, disable with `--offline`);
+ *   4. Router.factory == FACTORY, DuoLaunchRouter.factory == DUOLAUNCH_FACTORY,
+ *      DuoLaunch.uniswapFactory == the launch factory,
+ *      DuoLaunchFactory.duoLaunch == BONDING, DuoLaunch.weth == WGAS;
+ *   5. ui-v2 x_contracts.<mode>.json exactly matches the deployed record,
+ *      including the launch factory/router addresses;
+ *   6. ui-v2 x_contracts.json must equal the selfnet record.
  *
  * Usage: npx hardhat run scripts/verifyDeploy.ts --network <anvil|neoxTestnet|neoxMainnet>
  *       X_VERIFY_OFFLINE=1 ...  file-only validation, no RPC
  */
 
 const CORE_KEYS = ["FACTORY", "ROUTER", "BONDING"] as const;
+const LAUNCH_KEYS = ["DUOLAUNCH_FACTORY", "DUOLAUNCH_ROUTER"] as const;
+const SYNC_KEYS = [...CORE_KEYS, ...LAUNCH_KEYS] as const;
 const HASH = /^0x[0-9a-fA-F]{40}$/;
 const lower = (v: unknown) => String(v ?? "").trim().toLowerCase();
 
@@ -37,12 +42,13 @@ function readJson(file: string): Record<string, string> | null {
   }
 }
 
-function coreDiffs(
+function keyDiffs(
   a: Record<string, string>,
   b: Record<string, string>,
+  keys: readonly string[],
 ): string[] {
   const out: string[] = [];
-  for (const key of CORE_KEYS) {
+  for (const key of keys) {
     if (lower(a[key]) !== lower(b[key])) {
       out.push(`${key}: ${a[key] || "(empty)"} != ${b[key] || "(empty)"}`);
     }
@@ -72,8 +78,22 @@ async function main() {
     }
   }
 
+  const launchConfigured = LAUNCH_KEYS.some((key) =>
+    HASH.test(String(record[key] ?? "").trim()),
+  );
+  if (launchConfigured) {
+    for (const key of LAUNCH_KEYS) {
+      const value = String(record[key] ?? "").trim();
+      if (!HASH.test(value)) {
+        failures.push(
+          `deployed record ${key} missing or invalid while the launch stack is configured: ${value || "(empty)"}`,
+        );
+      }
+    }
+  }
+
   if (!offline) {
-    for (const key of CORE_KEYS) {
+    for (const key of [...CORE_KEYS, ...LAUNCH_KEYS]) {
       const value = String(record[key] ?? "").trim();
       if (!HASH.test(value)) continue;
       const code = await ethers.provider.getCode(value);
@@ -201,7 +221,11 @@ async function main() {
   if (!modeJson) {
     failures.push(`ui-v2 mode file is not readable: ${modePath}`);
   } else {
-    const diffs = coreDiffs(record, modeJson);
+    const diffs = keyDiffs(
+      record,
+      modeJson,
+      launchConfigured ? SYNC_KEYS : CORE_KEYS,
+    );
     if (diffs.length > 0) {
       failures.push(
         `ui-v2 ${modeFile} does not match the deployed record:\n  - ${diffs.join("\n  - ")}`,
@@ -221,7 +245,7 @@ async function main() {
       `ui-v2 ${X_MODE_FILES.selfnet} is not readable, cannot verify ${X_LEGACY_FILE}`,
     );
   } else {
-    const diffs = coreDiffs(selfnet, legacy);
+    const diffs = keyDiffs(selfnet, legacy, SYNC_KEYS);
     if (diffs.length > 0) {
       failures.push(
         `ui-v2 ${X_LEGACY_FILE} must equal selfnet record:\n  - ${diffs.join("\n  - ")}`,
@@ -241,7 +265,7 @@ async function main() {
       (k) => HASH.test(String(otherJson[k] ?? "").trim()),
     );
     if (!hasCore) continue;
-    if (coreDiffs(record, otherJson).length === 0 && CORE_KEYS.every((k) => HASH.test(String(record[k] ?? "").trim()))) {
+    if (keyDiffs(record, otherJson, CORE_KEYS).length === 0 && CORE_KEYS.every((k) => HASH.test(String(record[k] ?? "").trim()))) {
       failures.push(`${mode} and ${other} core trio are identical, possible cross-mode mix-up`);
     }
   }
