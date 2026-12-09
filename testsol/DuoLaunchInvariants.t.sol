@@ -744,7 +744,7 @@ contract DuoLaunchInvariants is Test {
 
     // ─── buy: REFUND_FAILED (buyer rejects ETH on refund) ────
 
-    function test_Buy_RefundFailed_Succeeds() public {
+    function test_Buy_RefundFailed_Reverts() public {
         EthRejecter noEth = new EthRejecter();
         vm.deal(address(noEth), TARGET + 100 ether);
 
@@ -760,18 +760,29 @@ contract DuoLaunchInvariants is Test {
 
         uint256 balBefore = address(noEth).balance;
 
+        // A rejected refund must revert the buy instead of silently keeping
+        // the buyer's overpayment.
+        vm.expectRevert("REFUND_FAILED");
         vm.prank(address(noEth));
         pump.buy{value: overshoot}(tokenAddr, 0);
 
-        uint256 tokensGot = IERC20(tokenAddr).balanceOf(address(noEth));
-        assertTrue(tokensGot > 0, "buyer should receive tokens");
-
+        // The revert rolls back everything: no tokens, no spend, no state move.
+        assertEq(
+            IERC20(tokenAddr).balanceOf(address(noEth)),
+            0,
+            "buyer should not receive tokens"
+        );
+        assertEq(
+            address(noEth).balance,
+            balBefore,
+            "buyer spent GAS on a reverted buy"
+        );
         SaleData memory sAfter = _sale();
-        assertTrue(sAfter.tokensSold > s.tokensSold, "tokensSold should increase");
-
-        uint256 balAfter = address(noEth).balance;
-        uint256 spent = balBefore - balAfter;
-        assertEq(spent, overshoot, "refund lost, full overshoot spent");
+        assertEq(
+            sAfter.tokensSold,
+            s.tokensSold,
+            "tokensSold should not change"
+        );
     }
 
     // ─── receive(): USE_BUY_FUNCTION ────────────────────────
