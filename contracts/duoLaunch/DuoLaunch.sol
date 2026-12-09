@@ -286,7 +286,7 @@ contract DuoLaunch is IDuo, ReentrancyGuard {
         //    can only revert this buyer's own buy; it cannot block graduation
         //    for anyone else. Revert instead of silently swallowing user funds.
         if (refund > 0) {
-            (bool refund_Ok, ) = buyer.call{value: refund, gas: 100_000}("");
+            (bool refund_Ok, ) = buyer.call{value: refund, gas: 300_000}("");
             require(refund_Ok, "REFUND_FAILED");
         }
 
