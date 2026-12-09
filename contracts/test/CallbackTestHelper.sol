@@ -372,3 +372,19 @@ contract FeeOnTransferToken {
         return true;
     }
 }
+
+interface IDuoLaunchBuy {
+    function buy(address token, uint256 minTokensOut) external payable;
+}
+
+/// @dev Buyer that rejects every ETH transfer, so DuoLaunch's refund path must
+///      revert instead of silently swallowing the buyer's overpayment.
+contract RefundRejector {
+    receive() external payable {
+        revert("REFUND_REJECTED");
+    }
+
+    function attack(address duoLaunch, address token) external payable {
+        IDuoLaunchBuy(duoLaunch).buy{value: msg.value}(token, 0);
+    }
+}

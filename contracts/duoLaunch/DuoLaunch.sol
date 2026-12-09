@@ -39,6 +39,10 @@ contract DuoLaunch is IDuo, ReentrancyGuard {
     address public immutable uniswapFactory;
     address public immutable weth;
 
+    /// @dev The protocol fee could not be delivered and stays in this contract.
+    ///      Fees are protocol revenue, so a broken feeTo must not halt trading.
+    event FeeTransferFailed(address indexed feeTo, uint256 amount);
+
     /* ============ Modifiers ============ */
     modifier saleActive(address token) {
         SaleInfo storage s = sales[token];
@@ -154,10 +158,13 @@ contract DuoLaunch is IDuo, ReentrancyGuard {
         (bool ok, ) = msg.sender.call{value: GASOutForSeller, gas: 100_000}("");
         require(ok, "GAS_TRANSFER_FAILED");
 
-        // 7. Transfer protocol fee to feeTo
+        // 7. Transfer protocol fee to feeTo. Fee delivery is non-blocking so a
+        //    broken feeTo cannot halt sells; the amount stays in this contract.
         if (fee > 0) {
             (bool feeOk, ) = feeTo.call{value: fee, gas: 100_000}("");
-            if (!feeOk) {}
+            if (!feeOk) {
+                emit FeeTransferFailed(feeTo, fee);
+            }
         }
 
         emit TokensSold(msg.sender, token, tokensIn, GASOut);
@@ -275,18 +282,21 @@ contract DuoLaunch is IDuo, ReentrancyGuard {
         // 6. Transfer tokens to buyer
         IERC20(token).safeTransfer(buyer, tokensOut);
 
-        // 7. Refund overpaid GAS (after state changes, gas limited to prevent griefing)
+        // 7. Refund overpaid GAS. The buyer is the caller, so a rejected refund
+        //    can only revert this buyer's own buy; it cannot block graduation
+        //    for anyone else. Revert instead of silently swallowing user funds.
         if (refund > 0) {
             (bool refund_Ok, ) = buyer.call{value: refund, gas: 100_000}("");
-            if (!refund_Ok) {
-                // Refund failure is non-blocking.
-            }
+            require(refund_Ok, "REFUND_FAILED");
         }
 
-        // 8. Transfer protocol fee to feeTo
+        // 8. Transfer protocol fee to feeTo. Non-blocking: a broken feeTo must
+        //    not halt buying or graduation.
         if (fee > 0) {
             (bool feeOk, ) = feeTo.call{value: fee, gas: 100_000}("");
-            if (!feeOk) {}
+            if (!feeOk) {
+                emit FeeTransferFailed(feeTo, fee);
+            }
         }
 
         emit TokensPurchased(buyer, token, GASInEffective + fee, tokensOut);
