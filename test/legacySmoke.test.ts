@@ -44,18 +44,33 @@ describe("Uni2 legacy NeoX smoke", function () {
     expect(await factory.feeToSetter()).to.equal(owner.address);
     expect(await router.factory()).to.equal(await factory.getAddress());
 
+    // lp and reward must be distinct tokens (STAKING: SAME_TOKEN guard)
+    const lpToken: DuoToken = await new DuoToken__factory(owner).deploy(
+      ethers.parseEther("1000000"),
+      treasury.address,
+      owner.address
+    );
+    await lpToken.waitForDeployment();
+
+    const rewardToken: DuoToken = await new DuoToken__factory(owner).deploy(
+      ethers.parseEther("1000000"),
+      treasury.address,
+      owner.address
+    );
+    await rewardToken.waitForDeployment();
+
     const staking: DuoSwapStaking = await new DuoSwapStaking__factory(owner).deploy(
-      await duoToken.getAddress(),
-      await duoToken.getAddress(),
+      await lpToken.getAddress(),
+      await rewardToken.getAddress(),
       owner.address
     );
     await staking.waitForDeployment();
 
-    await duoToken.initializeAllocation(await staking.getAddress());
-    await duoToken.connect(treasury).transfer(user.address, ethers.parseEther("1000"));
+    await rewardToken.initializeAllocation(await staking.getAddress());
+    await lpToken.initializeAllocation(user.address);
     await staking.startRewards(10n);
 
-    await duoToken.connect(user).approve(await staking.getAddress(), ethers.parseEther("100"));
+    await lpToken.connect(user).approve(await staking.getAddress(), ethers.parseEther("100"));
     await staking.connect(user).deposit(ethers.parseEther("100"));
     await ethers.provider.send("evm_mine", []);
     await ethers.provider.send("evm_mine", []);
@@ -67,24 +82,31 @@ describe("Uni2 legacy NeoX smoke", function () {
   it("funds and starts rewards for a new pool in one tx", async function () {
     const [owner, treasury] = await ethers.getSigners();
 
-    const osToken: DuoToken = await new DuoToken__factory(owner).deploy(
+    const lpToken: DuoToken = await new DuoToken__factory(owner).deploy(
       ethers.parseEther("1000000"),
       treasury.address,
       owner.address
     );
-    await osToken.waitForDeployment();
+    await lpToken.waitForDeployment();
+
+    const rewardToken: DuoToken = await new DuoToken__factory(owner).deploy(
+      ethers.parseEther("1000000"),
+      treasury.address,
+      owner.address
+    );
+    await rewardToken.waitForDeployment();
 
     const staking: DuoSwapStaking = await new DuoSwapStaking__factory(owner).deploy(
-      await osToken.getAddress(),
-      await osToken.getAddress(),
+      await lpToken.getAddress(),
+      await rewardToken.getAddress(),
       owner.address
     );
     await staking.waitForDeployment();
 
     const rewardAmount = ethers.parseEther("100");
-    await osToken.initializeAllocation(await staking.getAddress());
-    await osToken.connect(treasury).transfer(owner.address, rewardAmount);
-    await osToken.approve(await staking.getAddress(), rewardAmount);
+    await rewardToken.initializeAllocation(await staking.getAddress());
+    await rewardToken.connect(treasury).transfer(owner.address, rewardAmount);
+    await rewardToken.approve(await staking.getAddress(), rewardAmount);
     await staking.addRewardsForNewPool(rewardAmount, 10n);
 
     expect(await staking.rewardsStarted()).to.equal(true);
@@ -94,29 +116,36 @@ describe("Uni2 legacy NeoX smoke", function () {
   it("adds rewards to an existing pool and refreshes the schedule", async function () {
     const [owner, treasury] = await ethers.getSigners();
 
-    const osToken: DuoToken = await new DuoToken__factory(owner).deploy(
+    const lpToken: DuoToken = await new DuoToken__factory(owner).deploy(
       ethers.parseEther("1000000"),
       treasury.address,
       owner.address
     );
-    await osToken.waitForDeployment();
+    await lpToken.waitForDeployment();
+
+    const rewardToken: DuoToken = await new DuoToken__factory(owner).deploy(
+      ethers.parseEther("1000000"),
+      treasury.address,
+      owner.address
+    );
+    await rewardToken.waitForDeployment();
 
     const staking: DuoSwapStaking = await new DuoSwapStaking__factory(owner).deploy(
-      await osToken.getAddress(),
-      await osToken.getAddress(),
+      await lpToken.getAddress(),
+      await rewardToken.getAddress(),
       owner.address
     );
     await staking.waitForDeployment();
 
-    await osToken.initializeAllocation(await staking.getAddress());
+    await rewardToken.initializeAllocation(await staking.getAddress());
     await staking.startRewards(10n);
     const previousRewardPerBlock = await staking.rewardPerBlock();
     await ethers.provider.send("evm_mine", []);
     await ethers.provider.send("evm_mine", []);
 
     const extraReward = ethers.parseEther("50");
-    await osToken.connect(treasury).transfer(owner.address, extraReward);
-    await osToken.approve(await staking.getAddress(), extraReward);
+    await rewardToken.connect(treasury).transfer(owner.address, extraReward);
+    await rewardToken.approve(await staking.getAddress(), extraReward);
     await staking.addRewardsForExistingPool(extraReward, 5n);
 
     expect(await staking.rewardPerBlock()).to.be.gt(previousRewardPerBlock);
@@ -134,6 +163,14 @@ describe("Uni2 legacy NeoX smoke", function () {
     await osToken.waitForDeployment();
     await osToken.initializeAllocation(poolOwner.address);
 
+    // lp must differ from the reward token (STAKING: SAME_TOKEN guard)
+    const lpToken: DuoToken = await new DuoToken__factory(owner).deploy(
+      ethers.parseEther("1000000"),
+      owner.address,
+      owner.address
+    );
+    await lpToken.waitForDeployment();
+
     const factory: DuoSwapStakingFactory = await new DuoSwapStakingFactory__factory(owner).deploy(owner.address);
     await factory.waitForDeployment();
 
@@ -141,7 +178,7 @@ describe("Uni2 legacy NeoX smoke", function () {
     await osToken.approve(await factory.getAddress(), rewardAmount);
 
     const tx = await factory.createPoolWithRewards(
-      await osToken.getAddress(),
+      await lpToken.getAddress(),
       await osToken.getAddress(),
       poolOwner.address,
       rewardAmount,
@@ -161,7 +198,7 @@ describe("Uni2 legacy NeoX smoke", function () {
     const stakingAddress = poolCreatedLog!.args.staking as string;
     const staking = DuoSwapStaking__factory.connect(stakingAddress, owner);
 
-    expect(await staking.lpToken()).to.equal(await osToken.getAddress());
+    expect(await staking.lpToken()).to.equal(await lpToken.getAddress());
     expect(await staking.rewardToken()).to.equal(await osToken.getAddress());
     expect(await staking.owner()).to.equal(poolOwner.address);
     expect(await staking.rewardsStarted()).to.equal(true);

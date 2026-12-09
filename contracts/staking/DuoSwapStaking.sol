@@ -33,6 +33,18 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
 
     mapping(address => UserInfo) public userInfo;
 
+    /// @dev Earned rewards that could not be paid out (e.g. insufficient
+    /// reward balance at claim time). Retried on the next
+    /// deposit/withdraw/claim. Never silently lost.
+    mapping(address => uint256) public pendingRewards;
+
+    /// @dev Total rewards ever accrued into `accRewardPerShare` (gross user
+    /// obligation), i.e. rewards earned by stakers over time.
+    uint256 public totalAccruedRewards;
+
+    /// @dev Total rewards actually transferred to users so far.
+    uint256 public totalPaidOut;
+
     event Deposit(address indexed user, uint256 amount);
     event Withdraw(address indexed user, uint256 amount);
     event Claim(address indexed user, uint256 amount);
@@ -58,6 +70,10 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
     ) Ownable(owner_) {
         require(lpToken_ != address(0), "STAKING: ZERO_LP");
         require(rewardToken_ != address(0), "STAKING: ZERO_REWARD");
+        // lpToken and rewardToken must differ. If they were the same, staked
+        // principal would be counted as reward balance and could be paid out
+        // or recovered, breaking accounting.
+        require(lpToken_ != rewardToken_, "STAKING: SAME_TOKEN");
 
         lpToken = IERC20(lpToken_);
         rewardToken = IERC20(rewardToken_);
@@ -150,7 +166,10 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
                 _accRewardPerShare += (reward * 1e12) / totalStaked;
             }
         }
-        return ((u.amount * _accRewardPerShare) / 1e12) - u.rewardDebt;
+        return
+            ((u.amount * _accRewardPerShare) / 1e12) -
+            u.rewardDebt +
+            pendingRewards[user];
     }
 
     function deposit(uint256 amount) external nonReentrant {
@@ -178,75 +197,60 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
         u.rewardDebt = newAccumulated;
 
         // ---------- Then send rewards ----------
-        if (pending > 0) {
-            uint256 sent = _safeRewardTransfer(msg.sender, pending);
-
-            // ✅ Rollback unsent portion
-            if (sent < pending) {
-                u.rewardDebt -= (pending - sent);
-            }
-
+        uint256 sent = _payRewards(msg.sender, pending);
+        if (sent > 0) {
             emit Claim(msg.sender, sent);
         }
     }
 
     function withdraw(uint256 amount) external nonReentrant {
-    UserInfo storage u = userInfo[msg.sender];
-    require(u.amount >= amount, "STAKING: AMOUNT_TOO_HIGH");
+        UserInfo storage u = userInfo[msg.sender];
+        require(u.amount >= amount, "STAKING: AMOUNT_TOO_HIGH");
 
-    _updatePool();
+        _updatePool();
 
-    uint256 accumulated = (u.amount * accRewardPerShare) / 1e12;
-    uint256 pending = accumulated - u.rewardDebt;
+        uint256 accumulated = (u.amount * accRewardPerShare) / 1e12;
+        uint256 pending = accumulated - u.rewardDebt;
 
         // ---------- Update state first ----------
-    if (amount > 0) {
-        u.amount -= amount;
-        totalStaked -= amount;
-    }
+        if (amount > 0) {
+            u.amount -= amount;
+            totalStaked -= amount;
+        }
 
-    uint256 newAccumulated = (u.amount * accRewardPerShare) / 1e12;
-    u.rewardDebt = newAccumulated;
+        uint256 newAccumulated = (u.amount * accRewardPerShare) / 1e12;
+        u.rewardDebt = newAccumulated;
 
         // ---------- Send rewards ----------
-    if (pending > 0) {
-        uint256 sent = _safeRewardTransfer(msg.sender, pending);
-
-        if (sent < pending) {
-            u.rewardDebt -= (pending - sent);
+        uint256 sent = _payRewards(msg.sender, pending);
+        if (sent > 0) {
+            emit Claim(msg.sender, sent);
         }
-
-        emit Claim(msg.sender, sent);
-    }
 
         // ---------- Then transfer LP ----------
-    if (amount > 0) {
-        lpToken.safeTransfer(msg.sender, amount);
-        emit Withdraw(msg.sender, amount);
+        if (amount > 0) {
+            lpToken.safeTransfer(msg.sender, amount);
+            emit Withdraw(msg.sender, amount);
+        }
     }
-}
 
     function claim() external nonReentrant {
-    UserInfo storage u = userInfo[msg.sender];
-    _updatePool();
+        UserInfo storage u = userInfo[msg.sender];
+        _updatePool();
 
-    uint256 accumulated = (u.amount * accRewardPerShare) / 1e12;
-    uint256 pending = accumulated - u.rewardDebt;
+        uint256 accumulated = (u.amount * accRewardPerShare) / 1e12;
+        uint256 pending = accumulated - u.rewardDebt;
 
         // ---------- Update debt first ----------
-    u.rewardDebt = accumulated;
+        u.rewardDebt = accumulated;
 
         // ---------- Then send rewards ----------
-    if (pending > 0) {
-        uint256 sent = _safeRewardTransfer(msg.sender, pending);
-
-        if (sent < pending) {
-            u.rewardDebt -= (pending - sent);
+        uint256 sent = _payRewards(msg.sender, pending);
+        if (sent > 0) {
+            emit Claim(msg.sender, sent);
         }
-
-        emit Claim(msg.sender, sent);
     }
-}
+
     function emergencyWithdraw() external nonReentrant {
         UserInfo storage u = userInfo[msg.sender];
         uint256 amount = u.amount;
@@ -262,6 +266,8 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
 
     /**
      * @dev Allows owner to recover leftover rewards after the emission period ends.
+     * Only the surplus above the users' unclaimed obligation is recoverable, so
+     * the owner can never drain rewards that belong to stakers.
      */
     function recoverEndedRewards(
         address to,
@@ -272,6 +278,14 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
             rewardsStarted && block.number > rewardEndBlock,
             "STAKING: NOT_ENDED"
         );
+
+        uint256 balance = rewardToken.balanceOf(address(this));
+        uint256 obligation = totalAccruedRewards - totalPaidOut;
+        uint256 recoverable = balance > obligation
+            ? balance - obligation
+            : 0;
+        require(amount <= recoverable, "STAKING: EXCEEDS_RECOVERABLE");
+
         rewardToken.safeTransfer(to, amount);
     }
 
@@ -295,6 +309,7 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
         uint256 blocks = toBlock - lastRewardBlock;
         uint256 reward = blocks * rewardPerBlock;
         accRewardPerShare += (reward * 1e12) / totalStaked;
+        totalAccruedRewards += reward;
         lastRewardBlock = toBlock;
     }
 
@@ -313,7 +328,28 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
             rewardToken.safeTransfer(to, sendAmount);
         }
 
-        return sendAmount; // ✅ Return actual amount sent
+        return sendAmount;
+    }
+
+    /// @dev Pays out `pending` plus any previously-unpaid backlog for `to`.
+    /// Any shortfall is carried forward in `pendingRewards[to]` instead of
+    /// rolling back `rewardDebt` (which underflowed on a full withdrawal).
+    function _payRewards(address to, uint256 pending) internal returns (uint256) {
+        uint256 totalOwed = pending + pendingRewards[to];
+        if (totalOwed == 0) {
+            return 0;
+        }
+
+        uint256 sent = _safeRewardTransfer(to, totalOwed);
+        totalPaidOut += sent;
+
+        if (sent < totalOwed) {
+            pendingRewards[to] = totalOwed - sent;
+        } else {
+            pendingRewards[to] = 0;
+        }
+
+        return sent;
     }
 
     function _addRewards(

@@ -29,6 +29,9 @@ contract DuoSwapStakingFactory is Ownable, ReentrancyGuard {
 
     function createPool(address lpToken, address rewardToken, address stakingOwner) external onlyOwner returns (address) {
         require(stakingOwner != address(0), "FACTORY: ZERO_OWNER");
+        require(lpToken != address(0), "FACTORY: ZERO_LP");
+        require(rewardToken != address(0), "FACTORY: ZERO_REWARD");
+        require(lpToken != rewardToken, "FACTORY: SAME_TOKEN");
 
         DuoSwapStaking staking = new DuoSwapStaking(lpToken, rewardToken, stakingOwner);
         address stakingAddress = address(staking);
@@ -45,6 +48,9 @@ contract DuoSwapStakingFactory is Ownable, ReentrancyGuard {
         uint256 rewardBlocks
     ) external onlyOwner nonReentrant returns (address) {
         require(stakingOwner != address(0), "FACTORY: ZERO_OWNER");
+        require(lpToken != address(0), "FACTORY: ZERO_LP");
+        require(rewardToken != address(0), "FACTORY: ZERO_REWARD");
+        require(lpToken != rewardToken, "FACTORY: SAME_TOKEN");
         require(rewardAmount > 0, "FACTORY: ZERO_REWARD_AMOUNT");
         require(rewardBlocks > 0, "FACTORY: ZERO_BLOCKS");
 
