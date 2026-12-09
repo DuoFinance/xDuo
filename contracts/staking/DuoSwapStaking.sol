@@ -279,6 +279,12 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
             "STAKING: NOT_ENDED"
         );
 
+        // Checkpoint the final emission window before measuring the users'
+        // obligation. Without this, rewards accrued between the last
+        // `_updatePool()` and `rewardEndBlock` would look like surplus and the
+        // owner could recover rewards that stakers already earned.
+        _updatePool();
+
         uint256 balance = rewardToken.balanceOf(address(this));
         uint256 obligation = totalAccruedRewards - totalPaidOut;
         uint256 recoverable = balance > obligation

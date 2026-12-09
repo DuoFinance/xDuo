@@ -1,7 +1,12 @@
 import { expect } from "chai";
 import { ethers } from "hardhat";
 import type { DuoSwapStaking, DuoToken } from "../typechain-types";
-import { DuoSwapStaking__factory, DuoToken__factory } from "../typechain-types";
+import {
+  DrainableToken__factory,
+  DuoSwapStaking__factory,
+  DuoSwapStakingFactory__factory,
+  DuoToken__factory,
+} from "../typechain-types";
 
 describe("DuoSwapStaking — static functions", function () {
   let owner: NonNullable<Awaited<ReturnType<typeof ethers.getSigners>>[number]>;
@@ -18,12 +23,20 @@ describe("DuoSwapStaking — static functions", function () {
     await rewardToken.connect(treasurySigner).transfer(stakingAddr, amount);
   }
 
-  async function fundUserLp(amount: bigint) {
+  async function fundUserLp(amount: bigint, target?: string) {
     await lpToken.initializeAllocation(owner.address);
     const treasuryAddr = await lpToken.treasury();
     const treasurySigner = await ethers.getSigner(treasuryAddr);
     await lpToken.connect(treasurySigner).transfer(user.address, amount);
-    await lpToken.connect(user).approve(await staking.getAddress(), amount);
+    await lpToken
+      .connect(user)
+      .approve(target ?? (await staking.getAddress()), amount);
+  }
+
+  async function mineUntilAfter(blockNumber: bigint) {
+    while (BigInt(await ethers.provider.getBlockNumber()) <= blockNumber) {
+      await ethers.provider.send("evm_mine", []);
+    }
   }
 
   beforeEach(async function () {
@@ -174,6 +187,170 @@ describe("DuoSwapStaking — static functions", function () {
 
       const info = await staking.userInfo(user.address);
       expect(info.amount).to.equal(ethers.parseEther("100"));
+    });
+  });
+
+  describe("guards", function () {
+    it("rejects lpToken == rewardToken in the constructor", async function () {
+      await expect(
+        new DuoSwapStaking__factory(owner).deploy(
+          await lpToken.getAddress(),
+          await lpToken.getAddress(),
+          owner.address
+        )
+      ).to.be.revertedWith("STAKING: SAME_TOKEN");
+    });
+
+    it("factory rejects zero and identical tokens", async function () {
+      const factory = await new DuoSwapStakingFactory__factory(owner).deploy(
+        owner.address
+      );
+      await factory.waitForDeployment();
+
+      const lp = await lpToken.getAddress();
+      const reward = await rewardToken.getAddress();
+
+      await expect(
+        factory.createPool(ethers.ZeroAddress, reward, owner.address)
+      ).to.be.revertedWith("FACTORY: ZERO_LP");
+      await expect(
+        factory.createPool(lp, ethers.ZeroAddress, owner.address)
+      ).to.be.revertedWith("FACTORY: ZERO_REWARD");
+      await expect(
+        factory.createPool(lp, lp, owner.address)
+      ).to.be.revertedWith("FACTORY: SAME_TOKEN");
+      await expect(
+        factory.createPoolWithRewards(
+          lp,
+          lp,
+          owner.address,
+          ethers.parseEther("1"),
+          10n
+        )
+      ).to.be.revertedWith("FACTORY: SAME_TOKEN");
+    });
+  });
+
+  describe("accounting", function () {
+    it("pays all pending rewards on a full withdrawal without underflow", async function () {
+      await initRewards(await staking.getAddress(), ethers.parseEther("1000"));
+      await staking.startRewards(10n);
+      await fundUserLp(ethers.parseEther("100"));
+      await staking.connect(user).deposit(ethers.parseEther("100"));
+
+      // Stop the schedule so the quote and the mined withdraw tx accrue the
+      // same amount (otherwise the tx mines one extra block).
+      await mineUntilAfter(await staking.rewardEndBlock());
+
+      const pending = await staking.pendingReward(user.address);
+      const before = await rewardToken.balanceOf(user.address);
+      expect(pending).to.be.gt(0n);
+
+      await expect(staking.connect(user).withdraw(ethers.parseEther("100")))
+        .to.emit(staking, "Withdraw")
+        .withArgs(user.address, ethers.parseEther("100"));
+
+      expect(await rewardToken.balanceOf(user.address)).to.equal(
+        before + pending
+      );
+      expect(await staking.pendingRewards(user.address)).to.equal(0n);
+      expect(await staking.totalStaked()).to.equal(0n);
+      const info = await staking.userInfo(user.address);
+      expect(info.amount).to.equal(0n);
+      expect(info.rewardDebt).to.equal(0n);
+    });
+
+    it("carries a shortfall in pendingRewards and pays it on the next claim", async function () {
+      const drainable = await new DrainableToken__factory(owner).deploy(
+        ethers.parseEther("1000000")
+      );
+      await drainable.waitForDeployment();
+      const drainableAddress = await drainable.getAddress();
+
+      const staking2 = await new DuoSwapStaking__factory(owner).deploy(
+        await lpToken.getAddress(),
+        drainableAddress,
+        owner.address
+      );
+      await staking2.waitForDeployment();
+      const stakingAddress = await staking2.getAddress();
+
+      await drainable.transfer(stakingAddress, ethers.parseEther("1000"));
+      await staking2.startRewards(10n);
+      await fundUserLp(ethers.parseEther("100"), stakingAddress);
+      await staking2.connect(user).deposit(ethers.parseEther("100"));
+      await mineUntilAfter(await staking2.rewardEndBlock());
+
+      const pending = await staking2.pendingReward(user.address);
+      expect(pending).to.be.gt(0n);
+
+      // Simulate an under-funded pool: leave 1 wei of rewards.
+      const balance = await drainable.balanceOf(stakingAddress);
+      await drainable.drain(stakingAddress, balance - 1n);
+
+      await staking2.connect(user).claim();
+      const backlog = await staking2.pendingRewards(user.address);
+      expect(backlog).to.equal(pending - 1n);
+      // The view keeps reporting the carried backlog.
+      expect(await staking2.pendingReward(user.address)).to.equal(backlog);
+
+      // Refill and claim again: the backlog is retried, not lost.
+      await drainable.transfer(stakingAddress, backlog);
+      const before = await drainable.balanceOf(user.address);
+      await staking2.connect(user).claim();
+      expect(await drainable.balanceOf(user.address)).to.equal(before + backlog);
+      expect(await staking2.pendingRewards(user.address)).to.equal(0n);
+    });
+
+    it("reverts recoverEndedRewards before the emission ends", async function () {
+      await initRewards(await staking.getAddress(), ethers.parseEther("1000"));
+      await staking.startRewards(100n);
+
+      await expect(
+        staking.recoverEndedRewards(owner.address, 1n)
+      ).to.be.revertedWith("STAKING: NOT_ENDED");
+    });
+
+    it("cannot recover rewards still owed to stakers after the end", async function () {
+      await initRewards(await staking.getAddress(), ethers.parseEther("1000"));
+      await staking.startRewards(10n);
+      await fundUserLp(ethers.parseEther("100"));
+      await staking.connect(user).deposit(ethers.parseEther("100"));
+
+      await mineUntilAfter(await staking.rewardEndBlock());
+
+      const pending = await staking.pendingReward(user.address);
+      expect(pending).to.be.gt(0n);
+      const balance = await rewardToken.balanceOf(await staking.getAddress());
+
+      // The whole balance includes unclaimed user rewards, so it is not
+      // recoverable as surplus. This is the regression guard for the missing
+      // `_updatePool()` checkpoint.
+      await expect(
+        staking.recoverEndedRewards(owner.address, balance)
+      ).to.be.revertedWith("STAKING: EXCEEDS_RECOVERABLE");
+
+      const before = await rewardToken.balanceOf(user.address);
+      await staking.connect(user).claim();
+      expect(await rewardToken.balanceOf(user.address)).to.equal(
+        before + pending
+      );
+      expect(await staking.pendingRewards(user.address)).to.equal(0n);
+    });
+
+    it("recovers the true surplus when nobody staked", async function () {
+      const amount = ethers.parseEther("1000");
+      await initRewards(await staking.getAddress(), amount);
+      await staking.startRewards(10n);
+      await mineUntilAfter(await staking.rewardEndBlock());
+
+      const before = await rewardToken.balanceOf(owner.address);
+      await staking.recoverEndedRewards(owner.address, amount);
+
+      expect(await rewardToken.balanceOf(owner.address)).to.equal(
+        before + amount
+      );
+      expect(await staking.totalAccruedRewards()).to.equal(0n);
     });
   });
 });
