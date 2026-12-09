@@ -299,4 +299,39 @@ describe("DuoLaunchFactory — migration pair isolation", function () {
     );
     expect(amounts[1]).to.be.gt(0n);
   });
+
+  it("delegates feeTo to the canonical factory once wired", async function () {
+    const canonicalAddr = await canonicalFactory.getAddress();
+
+    await expect(
+      launchFactory.connect(attacker).setCanonicalFactory(canonicalAddr),
+    ).to.be.revertedWith("UniswapV2: FORBIDDEN");
+
+    await launchFactory.setCanonicalFactory(canonicalAddr);
+    expect(await launchFactory.canonicalFactory()).to.equal(canonicalAddr);
+    expect(await launchFactory.feeTo()).to.equal(
+      await canonicalFactory.feeTo(),
+    );
+
+    // Canonical governance is now the single control point: changing feeTo on
+    // the canonical factory immediately changes it here.
+    await canonicalFactory.setFeeTo(user.address);
+    expect(await launchFactory.feeTo()).to.equal(user.address);
+    await canonicalFactory.setFeeTo(attacker.address);
+    expect(await launchFactory.feeTo()).to.equal(attacker.address);
+
+    // One-time wiring; the local fallback setter is disabled afterwards.
+    await expect(
+      launchFactory.setCanonicalFactory(canonicalAddr),
+    ).to.be.revertedWith("UniswapV2: ALREADY_SET");
+    await expect(launchFactory.setFeeTo(user.address)).to.be.revertedWith(
+      "UniswapV2: CANONICAL_FEE_TO",
+    );
+  });
+
+  it("rejects a zero canonical factory", async function () {
+    await expect(
+      launchFactory.setCanonicalFactory(ethers.ZeroAddress),
+    ).to.be.revertedWith("UniswapV2: ZERO_ADDRESS");
+  });
 });

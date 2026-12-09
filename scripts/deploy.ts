@@ -187,22 +187,21 @@ async function main() {
   console.log("DuoLaunch:", DuoLaunchAddress);
   console.log("tx:", LaunchRes.deploymentTransaction()?.hash ?? "unknown");
 
-  // Wire the one-time DuoLaunch address; also mirror the canonical feeTo.
+  // Wire the one-time DuoLaunch address and point feeTo at the canonical
+  // factory. After this, canonical governance controls launch fees directly:
+  // no mirroring step and no drift when canonical setFeeTo changes.
   const wireOverrides = await buildTxOverrides(
     ethers.provider,
     chain,
     150_000n,
   );
   await duoLaunchFactory.setDuoLaunch(DuoLaunchAddress, wireOverrides);
-  const canonicalFactory = await ethers.getContractAt(
-    FACTORY_FQN,
-    factoryAddress,
-  );
-  const feeTo = await canonicalFactory.feeTo();
-  if (feeTo !== ethers.ZeroAddress) {
-    await duoLaunchFactory.setFeeTo(feeTo, wireOverrides);
-  }
+  await duoLaunchFactory.setCanonicalFactory(factoryAddress, wireOverrides);
   console.log("DuoLaunchFactory.duoLaunch:", await duoLaunchFactory.duoLaunch());
+  console.log(
+    "DuoLaunchFactory.canonicalFactory:",
+    await duoLaunchFactory.canonicalFactory(),
+  );
   console.log("DuoLaunchFactory.feeTo:", await duoLaunchFactory.feeTo());
 
   // Keep the previous DuoLaunch address readable. Old sales stay on-chain
