@@ -36,6 +36,10 @@
     "testnet:deploy:Duo+Staking": "hardhat run scripts/deployDuoStaking.ts --network neoxTestnet",
     "mainnet:deploy:Duo+Staking": "hardhat run scripts/deployDuoStaking.ts --network neoxMainnet",
 
+    "anvil:deploy:staking": "hardhat run scripts/deployStaking.ts --network anvil",
+    "testnet:deploy:staking": "hardhat run scripts/deployStaking.ts --network neoxTestnet",
+    "mainnet:deploy:staking": "hardhat run scripts/deployStaking.ts --network neoxMainnet",
+
     "anvil:deploy:usdt": "hardhat run scripts/deployUsdt.ts --network anvil",
     "testnet:deploy:usdt": "hardhat run scripts/deployUsdt.ts --network neoxTestnet",
     "mainnet:deploy:usdt": "hardhat run scripts/deployUsdt.ts --network neoxMainnet",

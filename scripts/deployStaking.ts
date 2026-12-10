@@ -14,11 +14,9 @@ function parseBool(value: string | undefined, defaultValue = false): boolean {
   return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "y";
 }
 
-function readTokenAddresses(networkName: string): {
-  duoTokenAddress: string;
-  duoGasPairAddress: string;
-} {
+function readDeployed(networkName: string): Record<string, unknown> {
   const file = deployedPathForNetwork(networkName);
+  if (!fs.existsSync(file)) return {};
   let parsed: unknown;
   try {
     parsed = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -30,24 +28,53 @@ function readTokenAddresses(networkName: string): {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error(`${path.basename(file)} must contain a JSON object.`);
   }
+  return parsed as Record<string, unknown>;
+}
 
-  const data = parsed as Record<string, unknown>;
-  const duoTokenAddress = data.DUO;
-  const duoGasPairAddress = data.DUOGAS;
-  if (typeof duoTokenAddress !== "string" || !ethers.isAddress(duoTokenAddress)) {
+/**
+ * Resolve the reward token and LP token for step 3.
+ *
+ * Public deployment is staged:
+ *   1) deploy.ts deploys the core stack;
+ *   2) the DUO sale/token is launched separately (market-dependent);
+ *   3) this script deploys DuoSwapStaking.
+ *
+ * Step 3 can read the two addresses from .env (DUO / LP_TOKEN, network-scoped)
+ * or fall back to deployed.<network>.json (DUO / DUOGAS).
+ */
+function resolveTokenAddresses(networkName: string): {
+  duoTokenAddress: string;
+  duoGasPairAddress: string;
+  duoFromEnv: boolean;
+  lpFromEnv: boolean;
+} {
+  const file = deployedPathForNetwork(networkName);
+  const deployed = readDeployed(networkName);
+  const envDuo = getEnvByNetwork(networkName, "DUO");
+  const envLp = getEnvByNetwork(networkName, "LP_TOKEN");
+
+  const duoTokenAddress =
+    envDuo ?? (typeof deployed.DUO === "string" ? deployed.DUO : undefined);
+  const duoGasPairAddress =
+    envLp ?? (typeof deployed.DUOGAS === "string" ? deployed.DUOGAS : undefined);
+
+  if (!duoTokenAddress || !ethers.isAddress(duoTokenAddress)) {
     throw new Error(
-      `${path.basename(file)} must contain a valid DUO address; got ${JSON.stringify(duoTokenAddress)}.`,
+      `Missing reward token. Set DUO (network-scoped) or DUO in ${path.basename(file)}.`,
     );
   }
-  if (
-    typeof duoGasPairAddress !== "string" ||
-    !ethers.isAddress(duoGasPairAddress)
-  ) {
+  if (!duoGasPairAddress || !ethers.isAddress(duoGasPairAddress)) {
     throw new Error(
-      `${path.basename(file)} must contain a valid DUOGAS pair address; got ${JSON.stringify(duoGasPairAddress)}.`,
+      `Missing LP token. Set LP_TOKEN (network-scoped) or DUOGAS in ${path.basename(file)}.`,
     );
   }
-  return { duoTokenAddress, duoGasPairAddress };
+
+  return {
+    duoTokenAddress,
+    duoGasPairAddress,
+    duoFromEnv: Boolean(envDuo),
+    lpFromEnv: Boolean(envLp),
+  };
 }
 
 async function main() {
@@ -62,9 +89,8 @@ async function main() {
     }
   }
 
-  const { duoTokenAddress, duoGasPairAddress } = readTokenAddresses(
-    hre.network.name,
-  );
+  const { duoTokenAddress, duoGasPairAddress, duoFromEnv, lpFromEnv } =
+    resolveTokenAddresses(hre.network.name);
   const stakingOwner = getEnvByNetwork(hre.network.name, "STAKING_OWNER") ?? deployer.address;
   const rewardBlocks = BigInt(getEnvByNetwork(hre.network.name, "STAKING_REWARD_BLOCKS") ?? "0");
   const shouldInitAllocation = parseBool(getEnvByNetwork(hre.network.name, "INIT_ALLOCATION"));
@@ -81,7 +107,16 @@ async function main() {
   console.log("Network:", hre.network.name);
   console.log("Deployer:", deployer.address);
   console.log("RPC mode:", chain.antiMevRpcUrl ? "anti-mev/private RPC" : "standard RPC");
-  console.log("Reward token:", duoTokenAddress);
+  console.log(
+    "Reward token:",
+    duoTokenAddress,
+    duoFromEnv ? "(env DUO)" : "(deployed DUO)",
+  );
+  console.log(
+    "LP token:",
+    duoGasPairAddress,
+    lpFromEnv ? "(env LP_TOKEN)" : "(deployed DUOGAS)",
+  );
   console.log("Staking owner:", stakingOwner);
 
   const overrides = await buildTxOverrides(ethers.provider, chain, 5_000_000n);
@@ -114,7 +149,17 @@ async function main() {
     await rewardTx.wait();
     console.log("startRewards tx:", rewardTx.hash);
   }
-  saveDeployedAddresses({ STAKING: stakingAddress }, hre.network.name);
+
+  // Persist all three so manageStaking2 can resolve them from deployment
+  // records without any staking address env.
+  saveDeployedAddresses(
+    {
+      DUO: duoTokenAddress,
+      DUOGAS: duoGasPairAddress,
+      STAKING: stakingAddress,
+    },
+    hre.network.name,
+  );
 }
 
 main().catch((error) => {
