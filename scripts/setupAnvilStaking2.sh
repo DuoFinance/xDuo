@@ -113,11 +113,12 @@ for (const key of keys) {
 }
 console.log(`OWNER=${owner}`);
 console.log('');
+console.log('manageStaking2 reads these from deployed.anvil.json (no env needed):');
+console.log(`  STAKING=${d.STAKING || ''}`);
+console.log(`  DUO=${d.DUO || ''}`);
+console.log(`  DUOGAS=${d.DUOGAS || ''}`);
+console.log('');
 console.log('Next:');
-console.log(`  export STAKING2=${d.STAKING || ''}`);
-console.log(`  export DUO2=${d.DUO || ''}`);
-console.log(`  export LP_TOKEN2=${d.DUOGAS || ''}`);
-console.log(`  export STAKING_OWNER2=${owner}`);
 console.log('  ./scripts/manageStaking2.sh status');
 console.log('  ./scripts/manageStaking2.sh start --amount 1000000 --blocks 2592000');
 NODE

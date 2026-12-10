@@ -4,6 +4,9 @@
  * Prefer scripts/manageStaking2.sh for day-to-day use: it sources .env and
  * exposes friendly flags. This file can also be run directly with env vars.
  *
+ * Addresses resolve CLI/env first, then deployed.<network>.json. Staking
+ * address env keys are optional; start/add amount and blocks are CLI flags.
+ *
  * Unlike the legacy manageStaking.ts this script:
  *   - does not assume DuoToken / initializeAllocation;
  *   - supports the first quarter via fundAndStartRewards();
@@ -445,7 +448,7 @@ async function resolveStaking(): Promise<{
 }> {
   const stakingAddress = isAddress(
     pick(opt("staking"), env("STAKING2"), env("STAKING")) ??
-      (hre.network.name === "anvil" ? deployedAddress("STAKING") : undefined),
+      deployedAddress("STAKING"),
     "STAKING2 (or --staking)",
   );
   const staking: any = await ethers.getContractAt(STAKING_ABI, stakingAddress);
@@ -456,14 +459,14 @@ async function resolveStaking(): Promise<{
 async function resolveExpectedDuo(): Promise<string | undefined> {
   return (
     pick(opt("duo"), env("DUO2"), env("DUO")) ??
-    (hre.network.name === "anvil" ? deployedAddress("DUO") : undefined)
+    deployedAddress("DUO")
   );
 }
 
 async function resolveExpectedLp(duoAddress: string): Promise<string | undefined> {
   const explicit =
     pick(opt("lp"), env("LP_TOKEN2"), env("LP_TOKEN"), env("DUOGAS")) ??
-    (hre.network.name === "anvil" ? deployedAddress("DUOGAS") : undefined);
+    deployedAddress("DUOGAS");
   if (explicit) return explicit;
 
   const duoLaunchFactory = pick(
@@ -568,7 +571,7 @@ async function main(): Promise<void> {
     );
     const duoAddress = isAddress(
       pick(opt("duo"), env("DUO2"), env("DUO")) ??
-        (hre.network.name === "anvil" ? deployedAddress("DUO") : undefined),
+        deployedAddress("DUO"),
       "DUO2 (or --duo)",
     );
     const lpAddress = isAddress(
@@ -578,7 +581,7 @@ async function main(): Promise<void> {
         env("LP_TOKEN"),
         env("DUOGAS"),
       ) ??
-        (hre.network.name === "anvil" ? deployedAddress("DUOGAS") : undefined) ??
+        deployedAddress("DUOGAS") ??
         (await resolveExpectedLp(duoAddress)),
       "LP_TOKEN2 (or --lp)",
     );
