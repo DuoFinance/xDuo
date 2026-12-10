@@ -239,6 +239,12 @@ describe("DuoLaunch — static functions", function () {
       tokenAddr = log!.args.token as string;
     });
 
+    it("returns 0 before the sale has raised any GAS", async function () {
+      expect(
+        await duoLaunch.getGASForTokens(tokenAddr, ethers.parseEther("100"))
+      ).to.equal(0n);
+    });
+
     it("returns expected gas amount for given tokens", async function () {
       await duoLaunch.connect(user).buy(tokenAddr, 0n, { value: ethers.parseEther("10") });
 

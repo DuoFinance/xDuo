@@ -87,7 +87,8 @@ async function main() {
   pumpAddr = deployed.BONDING;
   wgasAddr = deployed.WGAS;
   routerAddr = deployed.ROUTER;
-  factoryAddr = deployed.FACTORY;
+  // Sale pairs live on the restricted DuoLaunchFactory, not the canonical one.
+  factoryAddr = deployed.DUOLAUNCH_FACTORY ?? deployed.FACTORY;
 
   const pumpArtifact = await hre.artifacts.readArtifact("contracts/duoLaunch/DuoLaunch.sol:DuoLaunch");
   saleIface = new ethers.Interface(pumpArtifact.abi);

@@ -402,6 +402,10 @@ contract DuoLaunch is IDuo, ReentrancyGuard {
         SaleInfo storage s = sales[token];
         require(s.creator != address(0), "SALE_NOT_EXIST");
         require(!s.graduated, "SALE_GRADUATED");
+        // A new sale has not raised any GAS yet, so there is nothing to sell
+        // into. Return 0 instead of reverting so frontends can render a
+        // disabled / zero quote.
+        if (s.GASRaised == 0) return 0;
         uint256 GASReserve   = s.virtualGAS + s.GASRaised;
         uint256 tokenReserve = s.virtualToken - s.tokensSold;
         uint256 GASOut = CurveMath.getAmountOut(tokenReserve, GASReserve, tokenAmount);

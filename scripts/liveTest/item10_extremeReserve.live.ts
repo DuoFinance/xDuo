@@ -133,8 +133,11 @@ async function main() {
     console.log(`  ${_I} getTokensForGAS(${ethers.formatEther(gasAmount)} ETH) = ${ethers.formatEther(tokensExpected)} tokens`);
   }
 
-  // getTokensForGAS and getGASForTokens are consistent (inverse relationship)
+  // getTokensForGAS and getGASForTokens are consistent (inverse relationship).
+  // The round-trip above left little raised GAS, and getGASForTokens correctly
+  // rejects a sell larger than GASRaised; fund the sale before quoting.
   const testAmount = ONE;
+  await (await pump.buy(token2, 0, { value: testAmount })).wait();
   const tOut = await pump.getTokensForGAS(token2, testAmount);
   const gOut = await pump.getGASForTokens(token2, tOut);
   const basis = testAmount > gOut ? testAmount : gOut;
