@@ -22,19 +22,9 @@
     "testnet:verify": "hardhat run scripts/verifyDeploy.ts --network neoxTestnet",
     "mainnet:verify": "hardhat run scripts/verifyDeploy.ts --network neoxMainnet",
     "test:sync": "hardhat test test/deploySync.test.ts",
-
-    "anvil:deploy:duo-pair": "hardhat run scripts/deployDuoPair.ts --network anvil",
-
-    "anvil:manage:staking": "hardhat run scripts/manageStaking.ts --network anvil",
-    "testnet:manage:staking": "hardhat run scripts/manageStaking.ts --network neoxTestnet",
-    "mainnet:manage:staking": "hardhat run scripts/manageStaking.ts --network neoxMainnet",
     "anvil:manage:staking2": "NETWORK=anvil bash scripts/manageStaking2.sh",
     "testnet:manage:staking2": "NETWORK=neoxTestnet bash scripts/manageStaking2.sh",
     "mainnet:manage:staking2": "NETWORK=neoxMainnet bash scripts/manageStaking2.sh",
-
-    "anvil:deploy:Duo+Staking": "hardhat run scripts/deployDuoStaking.ts --network anvil",
-    "testnet:deploy:Duo+Staking": "hardhat run scripts/deployDuoStaking.ts --network neoxTestnet",
-    "mainnet:deploy:Duo+Staking": "hardhat run scripts/deployDuoStaking.ts --network neoxMainnet",
 
     "anvil:deploy:staking": "hardhat run scripts/deployStaking.ts --network anvil",
     "testnet:deploy:staking": "hardhat run scripts/deployStaking.ts --network neoxTestnet",
