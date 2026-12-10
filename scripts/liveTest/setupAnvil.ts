@@ -41,23 +41,31 @@ async function main() {
   const previousAnvil = readJson(ANVIL_DEPLOYED_PATH);
   const frontendDeployed = readJson(MAINNET_DEPLOYED_PATH);
 
-  const wgasAddr = pickAddress(
+  // A previous local anvil run may have written a WETH9 address that does not
+  // exist on a fresh NeoX fork, so pick the first candidate that actually has
+  // code on the connected chain.
+  const wgasCandidates = [
     previousAnvil.WGAS,
     frontendDeployed.WGAS,
     frontendDeployed.WGAS_ADDRESS,
     process.env.ANVIL_WGAS_ADDRESS,
     process.env.NEOX_MAINNET_WGAS_ADDRESS,
-  );
+  ]
+    .map((candidate) => pickAddress(candidate))
+    .filter((candidate): candidate is string => Boolean(candidate));
+
+  let wgasAddr: string | null = null;
+  for (const candidate of [...new Set(wgasCandidates)]) {
+    const code = await ethers.provider.getCode(candidate);
+    if (code !== "0x") {
+      wgasAddr = candidate;
+      break;
+    }
+  }
   if (!wgasAddr) {
     throw new Error(
-      "WGAS address not found: set NEOX_MAINNET_WGAS_ADDRESS in .env",
-    );
-  }
-
-  const wgasCode = await ethers.provider.getCode(wgasAddr);
-  if (wgasCode === "0x") {
-    throw new Error(
-      `No code at WGAS ${wgasAddr} on this fork — check NEOX_MAINNET_WGAS_ADDRESS in .env`,
+      "WGAS address not found on this chain: set ANVIL_WGAS_ADDRESS or " +
+        "NEOX_MAINNET_WGAS_ADDRESS in .env",
     );
   }
   console.log("1. Using WGAS from fork:", wgasAddr, "(code: OK)");
