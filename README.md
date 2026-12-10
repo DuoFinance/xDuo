@@ -71,6 +71,8 @@ Graduation preserves price continuity (bonding-curve close ≈ Uniswap open). Po
 - `duo/` (`DuoToken`, `MockUSDT`): `0.8.26`
 - `duoLaunch/` (`DuoLaunch`, `IDuo`, `TokenTemplate`, `CurveMath`, `Constants`): `0.8.24` source, built with `0.8.26` + `viaIR`
 
+Hardhat and Foundry both pin DuoLaunch to solc `0.8.26`, optimizer runs `200`, and `viaIR` so tests and deployment use the same compiler settings.
+
 This preserves the legacy Uniswap V2 compiler targets while keeping the newer contracts on the
 OpenZeppelin-based implementation. Note: Hardhat and Foundry use separate caches
 (`cache/` vs `cache-forge/`, see `foundry.toml` `cache_path`) — do not merge them.
