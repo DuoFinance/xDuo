@@ -22,6 +22,13 @@ const WETH = [
   "function approve(address,uint256) returns (bool)",
 ];
 
+const LAUNCH_FACTORY_ABI = [
+  "function feeTo() view returns (address)",
+  "function feeToSetter() view returns (address)",
+  "function setFeeTo(address)",
+  "function canonicalFactory() view returns (address)",
+];
+
 const PUMP_ABI = [
   "function createSale(string,string,uint256,uint256,string,string,string,string) returns (address)",
   "function createAndBuy(string,string,uint256,uint256,uint256,string,string,string,string) payable returns (address token, uint256 tokensOut)",
@@ -66,6 +73,8 @@ async function main() {
   console.log();
 
   const [deployer] = await ethers.getSigners();
+  // A fresh EOA avoids mixing the recipient balance with the buyer's gas costs.
+  const feeRecipientAddress = ethers.Wallet.createRandom().address;
   const ethBalance = await ethers.provider.getBalance(deployer.address);
   console.log(`  Signer : ${deployer.address}`);
   console.log(`  Balance: ${ethers.formatEther(ethBalance)} ETH`);
@@ -302,6 +311,102 @@ async function main() {
     const tokenBalAfterSell = await cbTokenContract.balanceOf(deployer.address);
     console.log(`  In : ${ethers.formatEther(sellAmt)} tokens`);
     console.log(`  Remaining tokens: ${ethers.formatEther(tokenBalAfterSell)}`);
+    console.log();
+  }
+
+
+  // ── 8. DuoLaunchFactory feeTo enabled ──
+  console.log("=".repeat(60));
+  console.log("  8. DuoLaunchFactory feeTo enabled");
+  console.log("=".repeat(60));
+  console.log();
+
+  const launchFactory = await ethers.getContractAt(
+    LAUNCH_FACTORY_ABI,
+    deployed.DUOLAUNCH_FACTORY,
+  );
+  const originalFeeTo = await launchFactory.feeTo();
+  const launchFeeToSetter = await launchFactory.feeToSetter();
+  const canonicalForFee = await launchFactory.canonicalFactory();
+  const feeSetterIsCanonical = canonicalForFee !== ethers.ZeroAddress;
+  const setterContract = feeSetterIsCanonical ? factory : launchFactory;
+  const feeToSetter = feeSetterIsCanonical
+    ? await factory.feeToSetter()
+    : launchFeeToSetter;
+
+  console.log(`  launch factory : ${deployed.DUOLAUNCH_FACTORY}`);
+  console.log(`  original feeTo : ${originalFeeTo || "0x0 (disabled)"}`);
+  console.log(`  feeToSetter    : ${feeToSetter}`);
+  console.log(`  source         : ${feeSetterIsCanonical ? "canonical factory" : "launch factory"}`);
+
+  if (feeToSetter.toLowerCase() !== deployer.address.toLowerCase()) {
+    console.log("  (skipping — signer is not feeToSetter)");
+    console.log();
+  } else {
+    await (await (setterContract as any).setFeeTo(feeRecipientAddress)).wait();
+    const enabledFeeTo = await launchFactory.feeTo();
+    assert.strictEqual(
+      enabledFeeTo.toLowerCase(),
+      feeRecipientAddress.toLowerCase(),
+      "DuoLaunchFactory.feeTo should follow the configured setter",
+    );
+    console.log(`  enabled feeTo  : ${enabledFeeTo}`);
+
+    // Buy fee: 0.03% of GASIn
+    const feeBuy = ethers.parseEther("0.0001");
+    const feeBeforeBuy = await ethers.provider.getBalance(feeRecipientAddress);
+    const feeBuyTx = await pump.buy(bondingToken, 0n, { value: feeBuy });
+    await printFee("8a. buy with feeTo enabled", feeBuyTx);
+    const feeAfterBuy = await ethers.provider.getBalance(feeRecipientAddress);
+    const expectedBuyFee = (feeBuy * 3n) / 10000n;
+    assert.strictEqual(
+      feeAfterBuy - feeBeforeBuy,
+      expectedBuyFee,
+      "buy fee should be 0.03% of GASIn",
+    );
+    console.log(`  feeTo received : ${ethers.formatEther(expectedBuyFee)} ETH (buy)`);
+    console.log();
+
+    // Sell fee: 0.03% of the pre-fee GASOut
+    const feeSellBal = await cbTokenContract.balanceOf(deployer.address);
+    const feeSellAmt = feeSellBal / 2n;
+    if (feeSellAmt > 0n) {
+      await (await cbTokenContract.approve(pumpAddr, feeSellAmt)).wait();
+      const feeBeforeSell = await ethers.provider.getBalance(feeRecipientAddress);
+      const feeSellTx = await pump.sell(bondingToken, feeSellAmt, 0n);
+      await printFee("8b. sell with feeTo enabled", feeSellTx);
+      const feeAfterSell = await ethers.provider.getBalance(feeRecipientAddress);
+
+      const sellRc = await ethers.provider.getTransactionReceipt(feeSellTx.hash);
+      const soldLog = sellRc!.logs
+        .map((l: any) => {
+          try {
+            return pumpIface.parseLog(l);
+          } catch {
+            return null;
+          }
+        })
+        .find((parsed: any) => parsed?.name === "TokensSold");
+      assert.ok(soldLog, "TokensSold event expected");
+      const gasOut = soldLog!.args.GASOut as bigint;
+      const expectedSellFee = (gasOut * 3n) / 10000n;
+      assert.strictEqual(
+        feeAfterSell - feeBeforeSell,
+        expectedSellFee,
+        "sell fee should be 0.03% of GASOut",
+      );
+      console.log(`  feeTo received : ${ethers.formatEther(expectedSellFee)} ETH (sell)`);
+    }
+    console.log();
+
+    // Restore the original configuration.
+    await (await (setterContract as any).setFeeTo(originalFeeTo)).wait();
+    assert.strictEqual(
+      (await launchFactory.feeTo()).toLowerCase(),
+      originalFeeTo.toLowerCase(),
+      "feeTo should be restored",
+    );
+    console.log("  restored feeTo ✓");
     console.log();
   }
 
