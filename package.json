@@ -12,6 +12,7 @@
     "test:all": "npm run test && npm run test:live",
     "anvil": "bash scripts/liveTest/anvil.sh",
     "anvil:setup": "npx hardhat run scripts/liveTest/setupAnvil.ts --network anvil",
+    "anvil:setup:staking2": "bash scripts/setupAnvilStaking2.sh",
     
     "anvil:deploy": "hardhat run scripts/deploy.ts --network anvil",
     "testnet:deploy": "hardhat run scripts/deploy.ts --network neoxTestnet",

@@ -444,7 +444,8 @@ async function resolveStaking(): Promise<{
   state: StakingState;
 }> {
   const stakingAddress = isAddress(
-    pick(opt("staking"), env("STAKING2"), env("STAKING")),
+    pick(opt("staking"), env("STAKING2"), env("STAKING")) ??
+      (hre.network.name === "anvil" ? deployedAddress("STAKING") : undefined),
     "STAKING2 (or --staking)",
   );
   const staking: any = await ethers.getContractAt(STAKING_ABI, stakingAddress);
@@ -453,16 +454,16 @@ async function resolveStaking(): Promise<{
 }
 
 async function resolveExpectedDuo(): Promise<string | undefined> {
-  return pick(opt("duo"), env("DUO2"), env("DUO"));
+  return (
+    pick(opt("duo"), env("DUO2"), env("DUO")) ??
+    (hre.network.name === "anvil" ? deployedAddress("DUO") : undefined)
+  );
 }
 
 async function resolveExpectedLp(duoAddress: string): Promise<string | undefined> {
-  const explicit = pick(
-    opt("lp"),
-    env("LP_TOKEN2"),
-    env("LP_TOKEN"),
-    env("DUOGAS"),
-  );
+  const explicit =
+    pick(opt("lp"), env("LP_TOKEN2"), env("LP_TOKEN"), env("DUOGAS")) ??
+    (hre.network.name === "anvil" ? deployedAddress("DUOGAS") : undefined);
   if (explicit) return explicit;
 
   const duoLaunchFactory = pick(
@@ -566,7 +567,8 @@ async function main(): Promise<void> {
       "STAKING_FACTORY",
     );
     const duoAddress = isAddress(
-      pick(opt("duo"), env("DUO2"), env("DUO")),
+      pick(opt("duo"), env("DUO2"), env("DUO")) ??
+        (hre.network.name === "anvil" ? deployedAddress("DUO") : undefined),
       "DUO2 (or --duo)",
     );
     const lpAddress = isAddress(
@@ -575,7 +577,9 @@ async function main(): Promise<void> {
         env("LP_TOKEN2"),
         env("LP_TOKEN"),
         env("DUOGAS"),
-      ) ?? (await resolveExpectedLp(duoAddress)),
+      ) ??
+        (hre.network.name === "anvil" ? deployedAddress("DUOGAS") : undefined) ??
+        (await resolveExpectedLp(duoAddress)),
       "LP_TOKEN2 (or --lp)",
     );
     const stakingOwner = isAddress(

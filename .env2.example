@@ -14,6 +14,9 @@
 NETWORK=anvil
 
 # ── New staking pool (DuoLaunch DUO flow) ──────────────────────────────────
+# On anvil, scripts/setupAnvilStaking2.sh writes deployed.anvil.json and
+# manageStaking2.sh falls back to it, so these can stay empty locally.
+# On testnet/mainnet, set them explicitly.
 # Do NOT point these at the legacy DuoToken staking pool.
 STAKING2=
 DUO2=
