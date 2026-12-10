@@ -1,0 +1,69 @@
+# manageStaking2 / DuoLaunch-token staking — example config
+#
+# Copy to .env2 and fill in. scripts/manageStaking2.sh loads .env2
+# automatically (values here override .env for the same key).
+#
+# Usage:
+#   ./scripts/manageStaking2.sh status
+#   ./scripts/manageStaking2.sh start  --amount 1000000 --days 90 --block-time 1
+#   ./scripts/manageStaking2.sh add    --amount 1000000 --blocks 2592000
+#   ./scripts/manageStaking2.sh recover --max --to 0x...
+
+# ── Network ────────────────────────────────────────────────────────────────
+# anvil | neoxTestnet | neoxMainnet
+NETWORK=anvil
+
+# ── New staking pool (DuoLaunch DUO flow) ──────────────────────────────────
+# Do NOT point these at the legacy DuoToken staking pool.
+STAKING2=
+DUO2=
+# Optional. If empty, the script derives it from
+# DUOLAUNCH_FACTORY.getPair(DUO2, WGAS).
+LP_TOKEN2=
+# Expected staking owner (treasury / multisig). Optional but recommended.
+STAKING_OWNER2=
+# DuoSwapStakingFactory, used by create-pool.
+STAKING_FACTORY=
+
+# ── Launch-pair derivation (optional) ──────────────────────────────────────
+DUOLAUNCH_FACTORY=
+WGAS=
+
+# ── Action ─────────────────────────────────────────────────────────────────
+# status | verify | create-pool | approve | start | add | recover
+STAKING_ACTION=status
+
+# ── Quarterly rewards ──────────────────────────────────────────────────────
+# Human-readable DUO by default (decimals read from DUO2).
+# Set STAKING_REWARD_AMOUNT_RAW=1 to provide base units instead.
+STAKING_REWARD_AMOUNT=
+STAKING_REWARD_AMOUNT_RAW=0
+# Use blocks OR days + block time. The wrapper passes --blocks/--days through.
+STAKING_REWARD_BLOCKS=
+STAKING_REWARD_DAYS=90
+BLOCK_TIME_SECONDS=
+
+# ── Max / recover / multisig ───────────────────────────────────────────────
+# approve --max / recover --max equivalents.
+STAKING_APPROVE_MAX=0
+STAKING_RECOVER_MAX=0
+STAKING_RECOVER_TO=
+# Print {to,data,value} for Safe/DAO instead of sending.
+STAKING_ENCODE=0
+# Validate and print without sending.
+STAKING_DRY_RUN=0
+
+# ── Network RPC / signer ───────────────────────────────────────────────────
+# Hardhat reads these from the process env; .env2 is sourced before the run.
+# Keep them here or in .env (both work; .env2 wins for keys it sets).
+# ANVIL_RPC_URL=http://127.0.0.1:8545
+# ANVIL_CHAIN_ID=1337
+# ANVIL_DEPLOYER_PRIVATE_KEY=
+# NEOX_TESTNET_RPC_URL=
+# NEOX_TESTNET_CHAIN_ID=12227332
+# NEOX_TESTNET_DEPLOYER_PRIVATE_KEY=
+# NEOX_TESTNET_ANTI_MEV_RPC_URL=
+# NEOX_MAINNET_RPC_URL=
+# NEOX_MAINNET_CHAIN_ID=47763
+# NEOX_MAINNET_DEPLOYER_PRIVATE_KEY=
+# NEOX_MAINNET_ANTI_MEV_RPC_URL=

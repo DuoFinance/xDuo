@@ -1,6 +1,9 @@
 /**
  * manageStaking2.ts — operational script for the DuoLaunch-token staking flow.
  *
+ * Prefer scripts/manageStaking2.sh for day-to-day use: it sources .env2 and
+ * exposes friendly flags. This file can also be run directly with env vars.
+ *
  * Unlike the legacy manageStaking.ts this script:
  *   - does not assume DuoToken / initializeAllocation;
  *   - supports the first quarter via fundAndStartRewards();
