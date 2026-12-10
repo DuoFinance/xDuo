@@ -73,11 +73,12 @@ Examples:
 EOF
 }
 
-ACTION="status"
+ACTION_ARG=""
 if [[ $# -gt 0 && "${1}" != --* ]]; then
-  ACTION="$1"
+  ACTION_ARG="$1"
   shift
 fi
+ACTION="${ACTION_ARG:-${STAKING_ACTION:-status}}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -170,7 +171,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-export STAKING_ACTION="$ACTION"
+# Only export an action when the user supplied one (or .env2 set the
+# unprefixed key); otherwise let manageStaking2.ts resolve the network-scoped
+# ANVIL_STAKING_ACTION / DUO_TESTNET_STAKING_ACTION key from .env2.
+if [[ -n "$ACTION_ARG" || -n "${STAKING_ACTION:-}" ]]; then
+  export STAKING_ACTION="$ACTION"
+fi
 export STAKING2 DUO2 LP_TOKEN2 STAKING_OWNER2 STAKING_FACTORY
 export DUOLAUNCH_FACTORY WGAS
 export STAKING_REWARD_AMOUNT STAKING_REWARD_AMOUNT_RAW

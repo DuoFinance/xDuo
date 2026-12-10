@@ -1,72 +1,96 @@
-# manageStaking2 / DuoLaunch-token staking — example config
+# manageStaking2 / DuoLaunch-token staking — dotenv example
 #
-# Copy to .env2 and fill in. scripts/manageStaking2.sh loads .env2
-# automatically (values here override .env for the same key).
+# Copy to .env2 and fill in. scripts/manageStaking2.sh sources .env2 before
+# invoking Hardhat. Note: Hardhat itself only auto-loads `.env`; `.env2` is
+# loaded by the wrapper (or by `source .env2`). The syntax is standard dotenv:
+#   KEY=value
+#   # comment
 #
-# Usage:
-#   ./scripts/manageStaking2.sh status
-#   ./scripts/manageStaking2.sh start  --amount 1000000 --days 90 --block-time 1
-#   ./scripts/manageStaking2.sh add    --amount 1000000 --blocks 2592000
-#   ./scripts/manageStaking2.sh recover --max --to 0x...
+# Keys follow .env.example's network-scoped convention. The wrapper selects
+# the network with --network / NETWORK; manageStaking2.ts then reads the
+# matching prefix (ANVIL_ / DUO_TESTNET_ / DUO_MAINNET_).
 
-# ── Network ────────────────────────────────────────────────────────────────
-# anvil | neoxTestnet | neoxMainnet
+# ── Network selected by the wrapper ────────────────────────────────────────
 NETWORK=anvil
 
-# ── New staking pool (DuoLaunch DUO flow) ──────────────────────────────────
-# On anvil, scripts/setupAnvilStaking2.sh writes deployed.anvil.json and
-# manageStaking2.sh falls back to it, so these can stay empty locally.
-# On testnet/mainnet, set them explicitly.
-# Do NOT point these at the legacy DuoToken staking pool.
-STAKING2=
-DUO2=
-# Optional. If empty, the script derives it from
-# DUOLAUNCH_FACTORY.getPair(DUO2, WGAS).
-LP_TOKEN2=
-# Expected staking owner (treasury / multisig). Optional but recommended.
-STAKING_OWNER2=
-# DuoSwapStakingFactory, used by create-pool.
-STAKING_FACTORY=
+# ── Anvil ──────────────────────────────────────────────────────────────────
+# setupAnvilStaking2.sh fills deployed.anvil.json; manageStaking2.ts falls
+# back to it for anvil, so these can stay empty locally.
+ANVIL_STAKING2=
+ANVIL_DUO2=
+ANVIL_LP_TOKEN2=
+ANVIL_STAKING_OWNER2=
+ANVIL_STAKING_FACTORY=
+# Optional; deployed.anvil.json / chain config usually provides these.
+ANVIL_DUOLAUNCH_FACTORY=
+ANVIL_WGAS=
 
-# ── Launch-pair derivation (optional) ──────────────────────────────────────
-DUOLAUNCH_FACTORY=
-WGAS=
+ANVIL_STAKING_ACTION=status
+ANVIL_STAKING_REWARD_AMOUNT=
+ANVIL_STAKING_REWARD_AMOUNT_RAW=0
+ANVIL_STAKING_REWARD_BLOCKS=
+ANVIL_STAKING_REWARD_DAYS=90
+ANVIL_BLOCK_TIME_SECONDS=
+ANVIL_STAKING_APPROVE_MAX=0
+ANVIL_STAKING_RECOVER_MAX=0
+ANVIL_STAKING_RECOVER_TO=
+ANVIL_STAKING_ENCODE=0
+ANVIL_STAKING_DRY_RUN=0
 
-# ── Action ─────────────────────────────────────────────────────────────────
-# status | verify | create-pool | approve | start | add | recover
-STAKING_ACTION=status
+# ── NeoX Testnet ───────────────────────────────────────────────────────────
+# Same keys with DUO_TESTNET_ instead of ANVIL_.
+DUO_TESTNET_STAKING2=
+DUO_TESTNET_DUO2=
+DUO_TESTNET_LP_TOKEN2=
+DUO_TESTNET_STAKING_OWNER2=
+DUO_TESTNET_STAKING_FACTORY=
+DUO_TESTNET_DUOLAUNCH_FACTORY=
+DUO_TESTNET_WGAS=
 
-# ── Quarterly rewards ──────────────────────────────────────────────────────
-# Human-readable DUO by default (decimals read from DUO2).
-# Set STAKING_REWARD_AMOUNT_RAW=1 to provide base units instead.
-STAKING_REWARD_AMOUNT=
-STAKING_REWARD_AMOUNT_RAW=0
-# Use blocks OR days + block time. The wrapper passes --blocks/--days through.
-STAKING_REWARD_BLOCKS=
-STAKING_REWARD_DAYS=90
-BLOCK_TIME_SECONDS=
+DUO_TESTNET_STAKING_ACTION=status
+DUO_TESTNET_STAKING_REWARD_AMOUNT=
+DUO_TESTNET_STAKING_REWARD_AMOUNT_RAW=0
+DUO_TESTNET_STAKING_REWARD_BLOCKS=
+DUO_TESTNET_STAKING_REWARD_DAYS=90
+DUO_TESTNET_BLOCK_TIME_SECONDS=
+DUO_TESTNET_STAKING_APPROVE_MAX=0
+DUO_TESTNET_STAKING_RECOVER_MAX=0
+DUO_TESTNET_STAKING_RECOVER_TO=
+DUO_TESTNET_STAKING_ENCODE=0
+DUO_TESTNET_STAKING_DRY_RUN=0
 
-# ── Max / recover / multisig ───────────────────────────────────────────────
-# approve --max / recover --max equivalents.
-STAKING_APPROVE_MAX=0
-STAKING_RECOVER_MAX=0
-STAKING_RECOVER_TO=
-# Print {to,data,value} for Safe/DAO instead of sending.
-STAKING_ENCODE=0
-# Validate and print without sending.
-STAKING_DRY_RUN=0
+# ── NeoX Mainnet ───────────────────────────────────────────────────────────
+# Same keys with DUO_MAINNET_ instead of ANVIL_.
+DUO_MAINNET_STAKING2=
+DUO_MAINNET_DUO2=
+DUO_MAINNET_LP_TOKEN2=
+DUO_MAINNET_STAKING_OWNER2=
+DUO_MAINNET_STAKING_FACTORY=
+DUO_MAINNET_DUOLAUNCH_FACTORY=
+DUO_MAINNET_WGAS=
+
+DUO_MAINNET_STAKING_ACTION=status
+DUO_MAINNET_STAKING_REWARD_AMOUNT=
+DUO_MAINNET_STAKING_REWARD_AMOUNT_RAW=0
+DUO_MAINNET_STAKING_REWARD_BLOCKS=
+DUO_MAINNET_STAKING_REWARD_DAYS=90
+DUO_MAINNET_BLOCK_TIME_SECONDS=
+DUO_MAINNET_STAKING_APPROVE_MAX=0
+DUO_MAINNET_STAKING_RECOVER_MAX=0
+DUO_MAINNET_STAKING_RECOVER_TO=
+DUO_MAINNET_STAKING_ENCODE=0
+DUO_MAINNET_STAKING_DRY_RUN=0
 
 # ── Network RPC / signer ───────────────────────────────────────────────────
-# Hardhat reads these from the process env; .env2 is sourced before the run.
-# Keep them here or in .env (both work; .env2 wins for keys it sets).
+# Keep the RPC / signer keys in .env (Hardhat's normal dotenv file), or copy
+# the relevant section here. .env2 is sourced by the wrapper before Hardhat
+# starts, so values here win for the keys they set.
 # ANVIL_RPC_URL=http://127.0.0.1:8545
 # ANVIL_CHAIN_ID=1337
 # ANVIL_DEPLOYER_PRIVATE_KEY=
 # NEOX_TESTNET_RPC_URL=
 # NEOX_TESTNET_CHAIN_ID=12227332
 # NEOX_TESTNET_DEPLOYER_PRIVATE_KEY=
-# NEOX_TESTNET_ANTI_MEV_RPC_URL=
 # NEOX_MAINNET_RPC_URL=
 # NEOX_MAINNET_CHAIN_ID=47763
 # NEOX_MAINNET_DEPLOYER_PRIVATE_KEY=
-# NEOX_MAINNET_ANTI_MEV_RPC_URL=
