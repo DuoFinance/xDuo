@@ -13,7 +13,7 @@
 #   scripts/manageStaking2.sh recover --max --to 0x...
 #   scripts/manageStaking2.sh create-pool --duo 0x... --lp 0x... --owner 0x...
 #
-# It sources .env2 automatically when present (see .env2.example).
+# It sources .env automatically (Hardhat also loads .env for the script).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,14 +21,14 @@ cd "$ROOT"
 
 NETWORK_OVERRIDE="${NETWORK:-}"
 
-if [[ -f .env2 ]]; then
+if [[ -f .env ]]; then
   set -a
   # shellcheck disable=SC1091
-  source .env2
+  source .env
   set +a
 fi
 
-# An explicit NETWORK from the invoking shell (e.g. npm script) wins over .env2.
+# An explicit NETWORK from the invoking shell (e.g. npm script) wins over .env.
 NETWORK="${NETWORK_OVERRIDE:-${NETWORK:-anvil}}"
 
 usage() {
@@ -171,9 +171,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Only export an action when the user supplied one (or .env2 set the
+# Only export an action when the user supplied one (or .env set the
 # unprefixed key); otherwise let manageStaking2.ts resolve the network-scoped
-# ANVIL_STAKING_ACTION / DUO_TESTNET_STAKING_ACTION key from .env2.
+# ANVIL_STAKING_ACTION / DUO_TESTNET_STAKING_ACTION key from .env.
 if [[ -n "$ACTION_ARG" || -n "${STAKING_ACTION:-}" ]]; then
   export STAKING_ACTION="$ACTION"
 fi
