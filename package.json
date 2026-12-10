@@ -13,27 +13,22 @@
     "anvil": "bash scripts/liveTest/anvil.sh",
     "anvil:setup": "npx hardhat run scripts/liveTest/setupAnvil.ts --network anvil",
     "anvil:setup:staking2": "bash scripts/setupAnvilStaking2.sh",
-    
     "anvil:deploy": "hardhat run scripts/deploy.ts --network anvil",
     "testnet:deploy": "hardhat run scripts/deploy.ts --network neoxTestnet",
     "mainnet:deploy": "hardhat run scripts/deploy.ts --network neoxMainnet",
-
     "anvil:verify": "hardhat run scripts/verifyDeploy.ts --network anvil",
     "testnet:verify": "hardhat run scripts/verifyDeploy.ts --network neoxTestnet",
     "mainnet:verify": "hardhat run scripts/verifyDeploy.ts --network neoxMainnet",
     "test:sync": "hardhat test test/deploySync.test.ts",
-    "anvil:manage:staking2": "NETWORK=anvil bash scripts/manageStaking2.sh",
-    "testnet:manage:staking2": "NETWORK=neoxTestnet bash scripts/manageStaking2.sh",
-    "mainnet:manage:staking2": "NETWORK=neoxMainnet bash scripts/manageStaking2.sh",
 
     "anvil:deploy:staking": "hardhat run scripts/deployStaking.ts --network anvil",
     "testnet:deploy:staking": "hardhat run scripts/deployStaking.ts --network neoxTestnet",
     "mainnet:deploy:staking": "hardhat run scripts/deployStaking.ts --network neoxMainnet",
 
-    "anvil:deploy:usdt": "hardhat run scripts/deployUsdt.ts --network anvil",
-    "testnet:deploy:usdt": "hardhat run scripts/deployUsdt.ts --network neoxTestnet",
-    "mainnet:deploy:usdt": "hardhat run scripts/deployUsdt.ts --network neoxMainnet",
-
+    "anvil:manage:staking2": "NETWORK=anvil bash scripts/manageStaking2.sh",
+    "testnet:manage:staking2": "NETWORK=neoxTestnet bash scripts/manageStaking2.sh",
+    "mainnet:manage:staking2": "NETWORK=neoxMainnet bash scripts/manageStaking2.sh",
+    
     "anvil:deploy:staking-factory": "hardhat run scripts/deployStakingFactory.ts --network anvil",
     "testnet:deploy:staking-factory": "hardhat run scripts/deployStakingFactory.ts --network neoxTestnet",
     "mainnet:deploy:staking-factory": "hardhat run scripts/deployStakingFactory.ts --network neoxMainnet"
