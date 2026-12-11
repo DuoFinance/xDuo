@@ -204,21 +204,11 @@ async function main() {
   );
   console.log("DuoLaunchFactory.feeTo:", await duoLaunchFactory.feeTo());
 
-  // Keep the previous DuoLaunch address readable. Old sales stay on-chain
-  // there; the UI/indexer can still find them during the migration window.
-  const legacyBonding =
-    existing.LEGACY_BONDING ??
-    (existing.BONDING &&
-    existing.BONDING.toLowerCase() !== DuoLaunchAddress.toLowerCase()
-      ? existing.BONDING
-      : undefined);
-
   const saved = saveDeployedAddresses(
     {
       FACTORY: factoryAddress,
       ROUTER: routerAddress,
       BONDING: DuoLaunchAddress,
-      LEGACY_BONDING: legacyBonding,
       DUOLAUNCH_FACTORY: duoLaunchFactoryAddress,
       DUOLAUNCH_ROUTER: launchRouterAddress,
     },
