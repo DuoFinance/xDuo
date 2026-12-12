@@ -57,6 +57,68 @@ describe("DuoLaunch — static functions", function () {
     });
   });
 
+  describe("symbol validation", function () {
+    const graduationBps = 8000n;
+    const targetRaise = ethers.parseEther("1000");
+
+    it("accepts 1-8 chars from the N3 charset", async function () {
+      await expect(
+        duoLaunch.createSale("Eight", "ABCDEFGH", graduationBps, targetRaise, "", "", "", "")
+      ).to.emit(duoLaunch, "SaleCreated");
+      await expect(
+        duoLaunch.createSale("Symbols", "ab_1-x", graduationBps, targetRaise, "", "", "", "")
+      ).to.emit(duoLaunch, "SaleCreated");
+    });
+
+    it("rejects an empty symbol", async function () {
+      await expect(
+        duoLaunch.createSale("Empty", "", graduationBps, targetRaise, "", "", "", "")
+      ).to.be.revertedWith("INVALID_SYMBOL");
+    });
+
+    it("rejects symbols longer than 8 chars", async function () {
+      await expect(
+        duoLaunch.createSale("Long", "ABCDEFGHI", graduationBps, targetRaise, "", "", "", "")
+      ).to.be.revertedWith("INVALID_SYMBOL");
+    });
+
+    it("rejects unsupported characters", async function () {
+      for (const symbol of ["AB C", "AB.C", "AB/$", "AB😀"]) {
+        await expect(
+          duoLaunch.createSale("Bad", symbol, graduationBps, targetRaise, "", "", "", "")
+        ).to.be.revertedWith("INVALID_SYMBOL");
+      }
+    });
+  });
+
+  describe("unicode token name", function () {
+    it("deploys a token whose Chinese name round-trips unchanged", async function () {
+      const tx = await duoLaunch.createSale(
+        "测试代币",
+        "TEST",
+        8000n,
+        ethers.parseEther("1000"),
+        "",
+        "",
+        "",
+        ""
+      );
+      const receipt = await tx.wait();
+      const log = receipt!.logs
+        .map((l: any) => {
+          try {
+            return duoLaunch.interface.parseLog(l);
+          } catch {
+            return null;
+          }
+        })
+        .find((p: any) => p?.name === "SaleCreated");
+      const token = await ethers.getContractAt("TokenTemplate", log!.args.token as string);
+      expect(await token.name()).to.equal("测试代币");
+      expect(await token.symbol()).to.equal("TEST");
+    });
+  });
+
   describe("getSale", function () {
     let tokenAddr: string;
     const graduationBps = 8000n;

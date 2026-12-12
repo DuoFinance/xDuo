@@ -180,6 +180,29 @@ contract DuoLaunch is IDuo, ReentrancyGuard {
         uint256 targetRaise,
         address creator
     ) internal returns (address token) {
+        // Mirror the N3 bonding curve: 1-8 chars from [A-Za-z0-9_-]. The UI
+        // already enforces this, but createSale/createAndBuy are public, and
+        // an unbounded symbol breaks pair naming and wallet/explorer layouts.
+        bytes memory symbolBytes = bytes(symbol);
+        require(
+            symbolBytes.length > 0 && symbolBytes.length <= 8,
+            "INVALID_SYMBOL"
+        );
+        for (uint256 i = 0; i < symbolBytes.length; ) {
+            bytes1 c = symbolBytes[i];
+            require(
+                (c >= bytes1(0x41) && c <= bytes1(0x5A)) || // A-Z
+                (c >= bytes1(0x61) && c <= bytes1(0x7A)) || // a-z
+                (c >= bytes1(0x30) && c <= bytes1(0x39)) || // 0-9
+                c == bytes1(0x2D) ||                        // -
+                c == bytes1(0x5F),                          // _
+                "INVALID_SYMBOL"
+            );
+            unchecked {
+                ++i;
+            }
+        }
+
         // The factory must be wired to this DuoLaunch before any sale exists.
         // This prevents launching with a permissionless factory where an
         // attacker could pre-create/seed the graduation pair.
