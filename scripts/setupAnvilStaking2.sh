@@ -118,6 +118,6 @@ try {
 console.log(`STAKING=${record.STAKING || ''}`);
 console.log('');
 console.log('Next:');
-console.log(`  npm run ${prefix}:manage:staking2 -- status`);
-console.log(`  npm run ${prefix}:manage:staking2 -- start --amount 1000000 --blocks 2592000`);
+console.log(`  npm run ${prefix}:manage:staking -- status`);
+console.log(`  npm run ${prefix}:manage:staking -- start --amount 1000000 --blocks 2592000`);
 NODE

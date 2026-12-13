@@ -1,8 +1,9 @@
 /**
  * manageStaking2.ts — operational script for the DuoLaunch-token staking flow.
  *
- * Prefer scripts/manageStaking2.sh for day-to-day use: it sources .env and
- * exposes friendly flags. This file can also be run directly with env vars.
+ * Prefer `npm run <anvil|testnet|mainnet>:manage:staking -- <action>` for
+ * day-to-day use: it routes through scripts/manageStaking2.sh, sources .env,
+ * and exposes friendly flags. This file can also be run directly with env vars.
  *
  * Addresses resolve CLI/env first, then deployed.<network>.json. Staking
  * address env keys are optional; start/add amount and blocks are CLI flags.

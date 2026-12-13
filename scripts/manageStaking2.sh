@@ -4,14 +4,22 @@
 # Hardhat's `run` task rejects unknown flags, so this script turns friendly
 # flags into the env vars the TypeScript tool reads.
 #
-# Usage:
+# Usage (the -- forwards flags through npm):
+#   npm run anvil:manage:staking -- status
+#   npm run anvil:manage:staking -- verify
+#   npm run anvil:manage:staking -- approve --amount 1000000
+#   npm run anvil:manage:staking -- start   --amount 1000000 --days 90 --block-time 1
+#   npm run anvil:manage:staking -- add     --amount 1000000 --blocks 2592000
+#   npm run anvil:manage:staking -- recover --max --to 0x...
+#   npm run anvil:manage:staking -- create-pool --duo 0x... --lp 0x... --owner 0x...
+#
+# Testnet/mainnet use the matching prefix:
+#   npm run testnet:manage:staking -- status
+#   npm run mainnet:manage:staking -- status
+#
+# Direct:
 #   scripts/manageStaking2.sh status [--network anvil]
-#   scripts/manageStaking2.sh verify
-#   scripts/manageStaking2.sh approve --amount 1000000
-#   scripts/manageStaking2.sh start   --amount 1000000 --days 90 --block-time 1
-#   scripts/manageStaking2.sh add     --amount 1000000 --blocks 2592000
-#   scripts/manageStaking2.sh recover --max --to 0x...
-#   scripts/manageStaking2.sh create-pool --duo 0x... --lp 0x... --owner 0x...
+#   scripts/manageStaking2.sh start --amount 1000000 --blocks 2592000
 #
 # It sources .env automatically (Hardhat also loads .env for the script).
 set -euo pipefail
@@ -34,6 +42,7 @@ NETWORK="${NETWORK_OVERRIDE:-${NETWORK:-anvil}}"
 usage() {
   cat <<'EOF'
 Usage: scripts/manageStaking2.sh <action> [options]
+       npm run <anvil|testnet|mainnet>:manage:staking -- <action> [options]
 
 Actions:
   status        read-only snapshot + warnings (default)
@@ -64,7 +73,14 @@ Options:
   --dry-run                   validate and print, do not send
   -h, --help                  show this help
 
-Examples:
+Examples (npm):
+  npm run anvil:manage:staking -- status
+  npm run anvil:manage:staking -- start --amount 1000000 --blocks 2592000
+  npm run anvil:manage:staking -- add --amount 1000000 --blocks 2592000
+  npm run anvil:manage:staking -- recover --max --to 0x...
+  npm run testnet:manage:staking -- status
+
+Examples (direct):
   ./scripts/manageStaking2.sh status --network neoxTestnet
   ./scripts/manageStaking2.sh start --amount 1000000 --days 90 --block-time 1
   ./scripts/manageStaking2.sh add --amount 1000000 --blocks 2592000

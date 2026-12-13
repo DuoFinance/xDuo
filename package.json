@@ -25,9 +25,9 @@
     "testnet:deploy:staking": "NETWORK=neoxTestnet bash scripts/setupAnvilStaking2.sh",
     "mainnet:deploy:staking": "NETWORK=neoxMainnet bash scripts/setupAnvilStaking2.sh",
 
-    "anvil:manage:staking2": "NETWORK=anvil bash scripts/manageStaking2.sh",
-    "testnet:manage:staking2": "NETWORK=neoxTestnet bash scripts/manageStaking2.sh",
-    "mainnet:manage:staking2": "NETWORK=neoxMainnet bash scripts/manageStaking2.sh",
+    "anvil:manage:staking": "NETWORK=anvil bash scripts/manageStaking2.sh",
+    "testnet:manage:staking": "NETWORK=neoxTestnet bash scripts/manageStaking2.sh",
+    "mainnet:manage:staking": "NETWORK=neoxMainnet bash scripts/manageStaking2.sh",
     
     "anvil:deploy:staking-factory": "hardhat run scripts/deployStakingFactory.ts --network anvil",
     "testnet:deploy:staking-factory": "hardhat run scripts/deployStakingFactory.ts --network neoxTestnet",

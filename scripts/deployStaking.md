@@ -56,12 +56,30 @@ right:
 flags or the network-scoped `.env` first, then falls back to the local anvil
 launch record. On public networks set the env keys; no token deploy is needed.
 
+The npm entrypoint is `npm run <network>:manage:staking`. The `--` is required
+so npm forwards the action and its flags to the wrapper:
+
 ```sh
+# Read-only
+npm run anvil:manage:staking -- status
+npm run anvil:manage:staking -- verify
+
+# First quarter: approve + fundAndStartRewards
+npm run anvil:manage:staking -- start --amount 1000000 --blocks 2592000
+
+# Later quarters: addRewards
+npm run anvil:manage:staking -- add --amount 1000000 --blocks 2592000
+
+# Recover after rewardEndBlock
+npm run anvil:manage:staking -- recover --max --to 0x...
+
+# Factory pool creation
+npm run anvil:manage:staking -- create-pool --duo 0x... --lp 0x... --owner 0x...
+
+# Public networks use the matching prefix
 DUO_TESTNET_DUO=0x... DUO_TESTNET_LP_TOKEN=0x... \
-  npm run testnet:manage:staking2 -- status
-npm run testnet:manage:staking2 -- start --amount 1000000 --blocks 2592000
-npm run testnet:manage:staking2 -- add   --amount 1000000 --blocks 2592000
-npm run testnet:manage:staking2 -- recover --max --to 0x...
+  npm run testnet:manage:staking -- status
+npm run mainnet:manage:staking -- status
 ```
 
 The first quarter uses `fundAndStartRewards`; later quarters use `addRewards`.
@@ -80,8 +98,8 @@ npm run anvil:setup:duo       # create DUO, graduate, print DUO/DUOGAS
 # ANVIL_DUO=0x...
 # ANVIL_LP_TOKEN=0x...
 npm run anvil:deploy:staking  # deploy DuoSwapStaking only
-./scripts/manageStaking2.sh status
-./scripts/manageStaking2.sh start --amount 1000000 --blocks 2592000
+npm run anvil:manage:staking -- status
+npm run anvil:manage:staking -- start --amount 1000000 --blocks 2592000
 ```
 
 `anvil:deploy:staking` **only** deploys staking. It runs the shell preflight
