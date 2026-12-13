@@ -38,6 +38,8 @@ right:
    npm run testnet:deploy:staking   # or mainnet:deploy:staking
    ```
 
+   All three `*:deploy:staking` commands run the same shell wrapper
+   (`scripts/setupAnvilStaking2.sh`) and only differ by `NETWORK`.
    `scripts/deployStaking.ts` deploys `DuoSwapStaking(lpToken=LP_TOKEN/DUOGAS,
    rewardToken=DUO, owner=STAKING_OWNER or TREASURY or deployer)` and writes
    only `STAKING` back to `deployed.<network>.json`; token and pair addresses
@@ -77,12 +79,13 @@ npm run anvil:setup:duo       # create DUO, graduate, print DUO/DUOGAS
 # put the printed values in .env:
 # ANVIL_DUO=0x...
 # ANVIL_LP_TOKEN=0x...
-npm run anvil:setup:staking2  # deploy DuoSwapStaking only
+npm run anvil:deploy:staking  # deploy DuoSwapStaking only
 ./scripts/manageStaking2.sh status
 ./scripts/manageStaking2.sh start --amount 1000000 --blocks 2592000
 ```
 
-`anvil:setup:staking2` **only** deploys staking. It reads DUO + LP from `.env`
+`anvil:deploy:staking` **only** deploys staking. It runs the shell preflight
+(RPC + chain id) and then `scripts/deployStaking.ts`. DUO + LP come from `.env`
 (`ANVIL_DUO` / `ANVIL_LP_TOKEN`, or `DUO` / `LP_TOKEN`); it never falls back to
 `deployed.anvil.json`, never deploys the core stack, and never creates a token.
 Missing or invalid values abort. The LP must be the `DUO/WGAS` pair from

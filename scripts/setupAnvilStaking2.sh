@@ -1,114 +1,123 @@
 #!/usr/bin/env bash
-# Deploy DuoSwapStaking only.
+# Deploy DuoSwapStaking only (anvil / testnet / mainnet).
 #
-# This script intentionally does NOT deploy the core stack, DUO, or the
-# DUO/GAS pair. Those must already exist:
-#   - core:     pnpm anvil:setup / pnpm anvil:deploy
-#   - DUO pair: pnpm anvil:setup:duo
+# The core stack, DUO, and the DUO/GAS pair must already exist. DUO + LP are
+# read from .env by scripts/deployStaking.ts; missing/invalid values abort.
+# The LP must be the DUO/WGAS pair registered by DUOLAUNCH_FACTORY.
 #
-# DUO / LP must be present in .env:
-#   ANVIL_DUO / ANVIL_LP_TOKEN (or ANVIL_DUOGAS)
-#   DUO / LP_TOKEN / DUOGAS (unscoped fallback)
-# Missing or invalid addresses abort the deployment.
+# npm entrypoints:
+#   npm run anvil:deploy:staking
+#   npm run testnet:deploy:staking
+#   npm run mainnet:deploy:staking
 #
-# For a full fresh-anvil fixture, run the existing steps in order:
-#   pnpm anvil:setup
-#   pnpm anvil:setup:duo
-#   pnpm anvil:setup:staking2
+# Direct:
+#   NETWORK=anvil bash scripts/setupAnvilStaking2.sh
+#   NETWORK=neoxTestnet bash scripts/setupAnvilStaking2.sh
+#   NETWORK=neoxMainnet bash scripts/setupAnvilStaking2.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-mkdir -p /tmp/opencode
 
+# The npm script's NETWORK must win over a NETWORK value in .env.
+NETWORK_OVERRIDE="${NETWORK:-}"
 if [[ -f .env ]]; then
   set -a
   # shellcheck disable=SC1091
   source .env
   set +a
 fi
+NETWORK="${NETWORK_OVERRIDE:-${NETWORK:-anvil}}"
 
-RPC_URL="${ANVIL_RPC_URL:-http://127.0.0.1:8545}"
-CHAIN_ID_EXPECTED="0x539" # 1337
+case "$NETWORK" in
+  anvil)
+    RPC_URL="${ANVIL_RPC_URL:-http://127.0.0.1:8545}"
+    ANTI_MEV_RPC_URL="${ANVIL_ANTI_MEV_RPC_URL:-}"
+    CHAIN_ID="${ANVIL_CHAIN_ID:-1337}"
+    ;;
+  neoxTestnet)
+    RPC_URL="${NEOX_TESTNET_RPC_URL:-${NEOX_RPC_URL:-}}"
+    ANTI_MEV_RPC_URL="${NEOX_TESTNET_ANTI_MEV_RPC_URL:-${NEOX_ANTI_MEV_RPC_URL:-}}"
+    CHAIN_ID="${NEOX_TESTNET_CHAIN_ID:-${NEOX_CHAIN_ID:-}}"
+    ;;
+  neoxMainnet)
+    RPC_URL="${NEOX_MAINNET_RPC_URL:-${NEOX_RPC_URL:-}}"
+    ANTI_MEV_RPC_URL="${NEOX_MAINNET_ANTI_MEV_RPC_URL:-${NEOX_ANTI_MEV_RPC_URL:-}}"
+    CHAIN_ID="${NEOX_MAINNET_CHAIN_ID:-${NEOX_CHAIN_ID:-}}"
+    ;;
+  *)
+    echo "Unsupported NETWORK: $NETWORK (expected anvil | neoxTestnet | neoxMainnet)." >&2
+    exit 1
+    ;;
+esac
+
+# Match deployStaking.ts / config/chains: prefer the anti-MEV RPC when set.
+if [[ -n "$ANTI_MEV_RPC_URL" ]]; then
+  RPC_URL="$ANTI_MEV_RPC_URL"
+fi
+
+if [[ -z "$RPC_URL" ]]; then
+  echo "Missing RPC URL for $NETWORK. Check .env." >&2
+  exit 1
+fi
+if [[ -z "$CHAIN_ID" ]]; then
+  echo "Missing chain id for $NETWORK. Check .env." >&2
+  exit 1
+fi
 
 rpc_up() {
-  curl -s -m 2 -X POST -H 'Content-Type: application/json' \
+  curl -s -m 3 -X POST -H 'Content-Type: application/json' \
     --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' \
     "$RPC_URL" >/dev/null 2>&1
 }
 
 if ! rpc_up; then
-  echo "Anvil is not reachable at $RPC_URL." >&2
-  echo "Start it first with 'pnpm anvil' (fork) or scripts/liveTest/anvil.sh." >&2
+  echo "RPC is not reachable at $RPC_URL for $NETWORK." >&2
   exit 1
 fi
 
+CHAIN_ID_EXPECTED="0x$(printf '%x' "$((CHAIN_ID))")"
 CHAIN_ID_ACTUAL="$(
-  curl -s -m 2 -X POST -H 'Content-Type: application/json' \
+  curl -s -m 3 -X POST -H 'Content-Type: application/json' \
     --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' \
     "$RPC_URL" | sed -E 's/.*"result":"(0x[0-9a-fA-F]+)".*/\1/'
 )"
-if [[ "$CHAIN_ID_ACTUAL" != "$CHAIN_ID_EXPECTED" ]]; then
-  echo "Anvil chain id is $CHAIN_ID_ACTUAL, expected $CHAIN_ID_EXPECTED (1337)." >&2
+if [[ -z "$CHAIN_ID_ACTUAL" ]]; then
+  echo "Could not read chain id from $RPC_URL." >&2
   exit 1
 fi
-
-# Resolve DUO / LP from .env only. Missing values are a hard error.
-RESOLVED="$(node - <<'NODE'
-const pick = (...values) => values.find((v) => typeof v === 'string' && v.trim() !== '')?.trim() ?? '';
-const duo = pick(process.env.ANVIL_DUO, process.env.DUO);
-const lp = pick(process.env.ANVIL_LP_TOKEN, process.env.ANVIL_DUOGAS, process.env.LP_TOKEN, process.env.DUOGAS);
-console.log(`DUO=${duo}`);
-console.log(`DUOGAS=${lp}`);
-NODE
-)"
-DUO="$(printf '%s\n' "$RESOLVED" | sed -n 's/^DUO=//p')"
-DUOGAS="$(printf '%s\n' "$RESOLVED" | sed -n 's/^DUOGAS=//p')"
-
-if [[ ! "$DUO" =~ ^0x[0-9a-fA-F]{40}$ ]]; then
-  echo "Missing DUO address. Set ANVIL_DUO (or DUO) in .env." >&2
+if [[ "${CHAIN_ID_ACTUAL,,}" != "${CHAIN_ID_EXPECTED,,}" ]]; then
+  echo "RPC chain id is $CHAIN_ID_ACTUAL, expected $CHAIN_ID_EXPECTED for $NETWORK." >&2
   exit 1
 fi
-if [[ ! "$DUOGAS" =~ ^0x[0-9a-fA-F]{40}$ ]]; then
-  echo "Missing DUO/GAS pair address. Set ANVIL_LP_TOKEN (or LP_TOKEN/DUOGAS) in .env." >&2
-  exit 1
-fi
-
-code_of() {
-  curl -s -m 3 -X POST -H 'Content-Type: application/json' \
-    --data "{\"jsonrpc\":\"2.0\",\"method\":\"eth_getCode\",\"params\":[\"$1\",\"latest\"],\"id\":1}" \
-    "$RPC_URL" | sed -E 's/.*"result":"([^"]*)".*/\1/'
-}
-
-for pair in "DUO:$DUO" "DUOGAS:$DUOGAS"; do
-  label="${pair%%:*}"
-  address="${pair#*:}"
-  code="$(code_of "$address")"
-  if [[ -z "$code" || "$code" == "0x" ]]; then
-    echo "$label has no code at $address on anvil. Check ANVIL_DUO / ANVIL_LP_TOKEN in .env." >&2
-    exit 1
-  fi
-done
-
-export ANVIL_DUO="$DUO"
-export ANVIL_LP_TOKEN="$DUOGAS"
 
 echo
-echo "── deployStaking.ts (DUOGAS / DUO, staking only) ──────────────"
-echo "  DUO:    $DUO"
-echo "  DUOGAS: $DUOGAS"
-ANVIL_INIT_REWARDS=false \
-  npx hardhat run scripts/deployStaking.ts --network anvil
+echo "── deployStaking.ts ($NETWORK) ──────────────────────────────"
+npx hardhat run scripts/deployStaking.ts --network "$NETWORK"
 
 echo
-echo "── staking deployed ──────────────────────────────────────────"
-node - <<'NODE'
-const d = require('./deployed.anvil.json');
-console.log(`STAKING=${d.STAKING || ''}`);
-console.log(`DUO=${process.env.ANVIL_DUO || ''}`);
-console.log(`DUOGAS=${process.env.ANVIL_LP_TOKEN || ''}`);
+echo "── staking deployed on $NETWORK ─────────────────────────────"
+NETWORK="$NETWORK" node - <<'NODE'
+const files = {
+  anvil: 'deployed.anvil.json',
+  neoxTestnet: 'deployed.testnet.json',
+  neoxMainnet: 'deployed.mainnet.json',
+};
+const prefixes = {
+  anvil: 'anvil',
+  neoxTestnet: 'testnet',
+  neoxMainnet: 'mainnet',
+};
+const network = process.env.NETWORK;
+const file = files[network];
+const prefix = prefixes[network];
+let record = {};
+try {
+  record = JSON.parse(require('fs').readFileSync(file, 'utf8'));
+} catch {}
+console.log(`STAKING=${record.STAKING || ''}`);
 console.log('');
 console.log('Next:');
-console.log('  ./scripts/manageStaking2.sh status');
-console.log('  ./scripts/manageStaking2.sh start --amount 1000000 --blocks 2592000');
+console.log(`  npm run ${prefix}:manage:staking2 -- status`);
+console.log(`  npm run ${prefix}:manage:staking2 -- start --amount 1000000 --blocks 2592000`);
 NODE

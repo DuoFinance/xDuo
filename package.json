@@ -13,7 +13,6 @@
     "anvil": "bash scripts/liveTest/anvil.sh",
     "anvil:setup": "npx hardhat run scripts/liveTest/setupAnvil.ts --network anvil",
     "anvil:setup:duo": "npx hardhat run scripts/setupAnvilDuoLaunch.ts --network anvil",
-    "anvil:setup:staking2": "bash scripts/setupAnvilStaking2.sh",
     "anvil:deploy": "hardhat run scripts/deploy.ts --network anvil",
     "testnet:deploy": "hardhat run scripts/deploy.ts --network neoxTestnet",
     "mainnet:deploy": "hardhat run scripts/deploy.ts --network neoxMainnet",
@@ -22,9 +21,9 @@
     "mainnet:verify": "hardhat run scripts/verifyDeploy.ts --network neoxMainnet",
     "test:sync": "hardhat test test/deploySync.test.ts",
 
-    "anvil:deploy:staking": "hardhat run scripts/deployStaking.ts --network anvil",
-    "testnet:deploy:staking": "hardhat run scripts/deployStaking.ts --network neoxTestnet",
-    "mainnet:deploy:staking": "hardhat run scripts/deployStaking.ts --network neoxMainnet",
+    "anvil:deploy:staking": "NETWORK=anvil bash scripts/setupAnvilStaking2.sh",
+    "testnet:deploy:staking": "NETWORK=neoxTestnet bash scripts/setupAnvilStaking2.sh",
+    "mainnet:deploy:staking": "NETWORK=neoxMainnet bash scripts/setupAnvilStaking2.sh",
 
     "anvil:manage:staking2": "NETWORK=anvil bash scripts/manageStaking2.sh",
     "testnet:manage:staking2": "NETWORK=neoxTestnet bash scripts/manageStaking2.sh",
