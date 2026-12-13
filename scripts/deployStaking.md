@@ -28,8 +28,9 @@ right:
    # or DUO_MAINNET_* equivalents
    ```
 
-   If the addresses are empty, step 3 falls back to `DUO` / `DUOGAS` in
-   `deployed.<network>.json` (the `setupAnvilDuoLaunch.ts` record on anvil).
+   Both values are **required in `.env`**. `deployStaking.ts` never falls back
+   to `deployed.<network>.json`; a missing or invalid address aborts before
+   deployment.
 
 3. **DuoSwapStaking**
 
@@ -41,6 +42,11 @@ right:
    rewardToken=DUO, owner=STAKING_OWNER or TREASURY or deployer)` and writes
    only `STAKING` back to `deployed.<network>.json`; token and pair addresses
    are never written to the protocol/UI config.
+
+   Before deploying, the script verifies that `LP_TOKEN` is the `DUO/WGAS`
+   pair registered by `DUOLAUNCH_FACTORY` (`factory.getPair(DUO, WGAS)`).
+   A pair from another factory, a non-pair address, or a pair with different
+   tokens aborts the deployment.
 
 ## Management
 
@@ -62,26 +68,25 @@ Amounts are human-readable DUO by default.
 ## Anvil
 
 The reward token (`DUO`) and the `DUO/GAS` LP pair must exist **before**
-staking. On a fresh anvil, run the full setup:
+staking. On a fresh anvil, start the fork and run the existing setup steps:
 
 ```sh
-npm run anvil:setup:all
+npm run anvil                 # NeoX mainnet fork; skip if already running
+npm run anvil:setup           # core stack (Factory/Router/DuoLaunch)
+npm run anvil:setup:duo       # create DUO, graduate, print DUO/DUOGAS
+# put the printed values in .env:
+# ANVIL_DUO=0x...
+# ANVIL_LP_TOKEN=0x...
+npm run anvil:setup:staking2  # deploy DuoSwapStaking only
 ./scripts/manageStaking2.sh status
 ./scripts/manageStaking2.sh start --amount 1000000 --blocks 2592000
 ```
 
-Or run the same steps manually:
-
-```sh
-npm run anvil:setup          # core stack
-npm run anvil:setup:duo      # create DUO, graduate, write DUO/DUOGAS
-npm run anvil:setup:staking2 # deploy DuoSwapStaking only
-```
-
-`anvil:setup:staking2` **only** deploys staking. It requires DUO + DUOGAS in
-`ANVIL_DUO` / `ANVIL_LP_TOKEN` (or `deployed.anvil.json`); it never deploys the
-core stack or a token. `anvil:setup:all` is the one-shot fresh-anvil fixture
-(core, DUO at 99%, burned LP, staking).
+`anvil:setup:staking2` **only** deploys staking. It reads DUO + LP from `.env`
+(`ANVIL_DUO` / `ANVIL_LP_TOKEN`, or `DUO` / `LP_TOKEN`); it never falls back to
+`deployed.anvil.json`, never deploys the core stack, and never creates a token.
+Missing or invalid values abort. The LP must be the `DUO/WGAS` pair from
+`DUOLAUNCH_FACTORY`; any other pair is rejected.
 
 ## Legacy
 

@@ -2,11 +2,11 @@ import hre, { ethers } from "hardhat";
 import { getRpcUrl, resolveChainByNetwork } from "../config/chains";
 import { getEnvByNetwork } from "./networkEnv";
 import { buildTxOverrides } from "./tx";
-import { saveDeployedAddresses } from "./xContracts";
+import {
+  loadDeployedAddresses,
+  saveDeployedAddresses,
+} from "./xContracts";
 import { requireContractCode } from "./contractCode";
-import { deployedPathForNetwork } from "./deployedAddresses";
-import fs from "fs";
-import path from "path";
 
 function parseBool(value: string | undefined, defaultValue = false): boolean {
   if (value === undefined) return defaultValue;
@@ -14,21 +14,25 @@ function parseBool(value: string | undefined, defaultValue = false): boolean {
   return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "y";
 }
 
-function readDeployed(networkName: string): Record<string, unknown> {
-  const file = deployedPathForNetwork(networkName);
-  if (!fs.existsSync(file)) return {};
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch (error) {
-    throw new Error(
-      `Failed to read ${path.basename(file)} at ${file}: ${(error as Error).message}`,
-    );
+function networkEnvPrefix(networkName: string): string {
+  switch (networkName) {
+    case "anvil":
+      return "ANVIL_";
+    case "neoxTestnet":
+      return "DUO_TESTNET_";
+    case "neoxMainnet":
+      return "DUO_MAINNET_";
+    default:
+      return "";
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(`${path.basename(file)} must contain a JSON object.`);
-  }
-  return parsed as Record<string, unknown>;
+}
+
+/** Staking always takes DUO + LP from .env; never from a deployment record. */
+function readEnv(networkName: string, key: string): string | undefined {
+  const scoped = getEnvByNetwork(networkName, key);
+  if (scoped) return scoped;
+  const plain = process.env[key]?.trim();
+  return plain ? plain : undefined;
 }
 
 /**
@@ -39,51 +43,124 @@ function readDeployed(networkName: string): Record<string, unknown> {
  *   2) the DUO sale/token is launched separately (market-dependent);
  *   3) this script deploys DuoSwapStaking.
  *
- * Step 3 can read the two addresses from .env (DUO / LP_TOKEN, or DUOGAS for
- * the pair; network-scoped) or fall back to deployed.<network>.json
- * (DUO / DUOGAS).
+ * Step 3 requires both addresses in .env (network-scoped DUO / LP_TOKEN, or
+ * DUOGAS for the pair). Missing values are a hard error: token/pair addresses
+ * in a deployment record are never used as a fallback.
  */
 function resolveTokenAddresses(networkName: string): {
   duoTokenAddress: string;
   duoGasPairAddress: string;
-  duoFromEnv: boolean;
-  lpFromEnv: boolean;
 } {
-  const file = deployedPathForNetwork(networkName);
-  const deployed = readDeployed(networkName);
-  const envDuo = getEnvByNetwork(networkName, "DUO");
-  const envLp =
-    getEnvByNetwork(networkName, "LP_TOKEN") ??
-    getEnvByNetwork(networkName, "DUOGAS");
-
-  const duoTokenAddress =
-    envDuo ?? (typeof deployed.DUO === "string" ? deployed.DUO : undefined);
+  const prefix = networkEnvPrefix(networkName);
+  const duoTokenAddress = readEnv(networkName, "DUO");
   const duoGasPairAddress =
-    envLp ?? (typeof deployed.DUOGAS === "string" ? deployed.DUOGAS : undefined);
+    readEnv(networkName, "LP_TOKEN") ?? readEnv(networkName, "DUOGAS");
 
-  if (!duoTokenAddress || !ethers.isAddress(duoTokenAddress)) {
+  if (!duoTokenAddress) {
     throw new Error(
-      `Missing reward token. Set DUO (network-scoped) or DUO in ${path.basename(file)}.` +
-        (networkName === "anvil"
-          ? " Run `pnpm anvil:setup:duo` first (or `pnpm anvil:setup:all` for the full local stack)."
-          : ""),
+      `Missing DUO reward token in .env. Set ${prefix}DUO` +
+        (prefix ? " (or DUO)" : "") +
+        ".",
     );
   }
-  if (!duoGasPairAddress || !ethers.isAddress(duoGasPairAddress)) {
+  if (!ethers.isAddress(duoTokenAddress)) {
+    throw new Error(`Invalid DUO reward token in .env: ${duoTokenAddress}`);
+  }
+  if (!duoGasPairAddress) {
     throw new Error(
-      `Missing LP token. Set LP_TOKEN (network-scoped) or DUOGAS in ${path.basename(file)}.` +
-        (networkName === "anvil"
-          ? " Run `pnpm anvil:setup:duo` first (or `pnpm anvil:setup:all` for the full local stack)."
-          : ""),
+      `Missing LP token in .env. Set ${prefix}LP_TOKEN` +
+        (prefix ? ` (or ${prefix}DUOGAS, or LP_TOKEN)` : " (or DUOGAS)") +
+        ".",
+    );
+  }
+  if (!ethers.isAddress(duoGasPairAddress)) {
+    throw new Error(`Invalid LP token in .env: ${duoGasPairAddress}`);
+  }
+
+  return { duoTokenAddress, duoGasPairAddress };
+}
+
+function resolveDuoLaunchFactory(networkName: string): string {
+  const deployed = loadDeployedAddresses(networkName);
+  const factory =
+    readEnv(networkName, "DUOLAUNCH_FACTORY") ??
+    (typeof deployed.DUOLAUNCH_FACTORY === "string"
+      ? deployed.DUOLAUNCH_FACTORY
+      : undefined);
+  if (!factory || !ethers.isAddress(factory)) {
+    throw new Error(
+      `Missing DUOLAUNCH_FACTORY for ${networkName}. Deploy the core stack first or set DUOLAUNCH_FACTORY in .env.`,
+    );
+  }
+  return factory;
+}
+
+const PAIR_ABI = [
+  "function token0() view returns (address)",
+  "function token1() view returns (address)",
+];
+
+const LAUNCH_FACTORY_ABI = [
+  "function duoLaunch() view returns (address)",
+  "function getPair(address tokenA, address tokenB) view returns (address)",
+];
+
+/**
+ * The staking LP token must be the DUO/WGAS pair created by DuoLaunchFactory.
+ * A pair from any other factory (or a hand-created pair) is rejected.
+ */
+async function validateDuoGasPair(
+  duoLaunchFactory: string,
+  lpToken: string,
+  duoToken: string,
+  wgas: string,
+): Promise<void> {
+  const factory = new ethers.Contract(
+    duoLaunchFactory,
+    LAUNCH_FACTORY_ABI,
+    ethers.provider,
+  );
+  let duoLaunch: string;
+  try {
+    duoLaunch = await factory.duoLaunch();
+  } catch {
+    throw new Error(
+      `Invalid DUOLAUNCH_FACTORY ${duoLaunchFactory}: not a DuoLaunchFactory contract.`,
+    );
+  }
+  if (!duoLaunch || duoLaunch === ethers.ZeroAddress) {
+    throw new Error(
+      `Invalid DUOLAUNCH_FACTORY ${duoLaunchFactory}: duoLaunch is not wired.`,
     );
   }
 
-  return {
-    duoTokenAddress,
-    duoGasPairAddress,
-    duoFromEnv: Boolean(envDuo),
-    lpFromEnv: Boolean(envLp),
-  };
+  const pair = new ethers.Contract(lpToken, PAIR_ABI, ethers.provider);
+  let token0: string;
+  let token1: string;
+  try {
+    [token0, token1] = await Promise.all([pair.token0(), pair.token1()]);
+  } catch {
+    throw new Error(`Invalid LP token ${lpToken}: not a Uniswap V2 pair.`);
+  }
+
+  const duo = duoToken.toLowerCase();
+  const wgasToken = wgas.toLowerCase();
+  const pairTokens = new Set([token0.toLowerCase(), token1.toLowerCase()]);
+  if (!pairTokens.has(duo) || !pairTokens.has(wgasToken) || pairTokens.size !== 2) {
+    throw new Error(
+      `Invalid LP token ${lpToken}: expected the DUO/WGAS pair, got token0=${token0}, token1=${token1}.`,
+    );
+  }
+
+  const registered = await factory.getPair(duoToken, wgas);
+  if (registered.toLowerCase() !== lpToken.toLowerCase()) {
+    throw new Error(
+      `Invalid LP token ${lpToken}: not the pair created by DuoLaunchFactory ` +
+        `${duoLaunchFactory} (factory.getPair(DUO, WGAS) = ${registered}).`,
+    );
+  }
+
+  console.log("LP pair validated:", lpToken, "(DuoLaunchFactory DUO/WGAS)");
 }
 
 async function main() {
@@ -98,8 +175,19 @@ async function main() {
     }
   }
 
-  const { duoTokenAddress, duoGasPairAddress, duoFromEnv, lpFromEnv } =
-    resolveTokenAddresses(hre.network.name);
+  const { duoTokenAddress, duoGasPairAddress } = resolveTokenAddresses(
+    hre.network.name,
+  );
+  const deployed = loadDeployedAddresses(hre.network.name);
+  const duoLaunchFactory = resolveDuoLaunchFactory(hre.network.name);
+  const wgasAddress =
+    chain.wgasAddress ||
+    (typeof deployed.WGAS === "string" ? deployed.WGAS : "");
+  if (!wgasAddress || !ethers.isAddress(wgasAddress)) {
+    throw new Error(
+      "Missing WGAS address. Set the network WGAS address in .env (for anvil: ANVIL_WGAS_ADDRESS).",
+    );
+  }
   const stakingOwner =
     getEnvByNetwork(hre.network.name, "STAKING_OWNER") ??
     getEnvByNetwork(hre.network.name, "TREASURY") ??
@@ -119,21 +207,21 @@ async function main() {
   await Promise.all([
     requireContractCode(ethers.provider, duoTokenAddress, "reward token"),
     requireContractCode(ethers.provider, duoGasPairAddress, "DUO-GAS pair"),
+    requireContractCode(ethers.provider, duoLaunchFactory, "DuoLaunchFactory"),
+    requireContractCode(ethers.provider, wgasAddress, "WGAS"),
   ]);
+  await validateDuoGasPair(
+    duoLaunchFactory,
+    duoGasPairAddress,
+    duoTokenAddress,
+    wgasAddress,
+  );
 
   console.log("Network:", hre.network.name);
   console.log("Deployer:", deployer.address);
   console.log("RPC mode:", chain.antiMevRpcUrl ? "anti-mev/private RPC" : "standard RPC");
-  console.log(
-    "Reward token:",
-    duoTokenAddress,
-    duoFromEnv ? "(env DUO)" : "(deployed DUO)",
-  );
-  console.log(
-    "LP token:",
-    duoGasPairAddress,
-    lpFromEnv ? "(env LP_TOKEN)" : "(deployed DUOGAS)",
-  );
+  console.log("Reward token:", duoTokenAddress, "(env DUO)");
+  console.log("LP token:", duoGasPairAddress, "(env LP_TOKEN/DUOGAS)");
   console.log("Staking owner:", stakingOwner);
 
   const overrides = await buildTxOverrides(ethers.provider, chain, 5_000_000n);
@@ -157,8 +245,8 @@ async function main() {
     console.log("startRewards tx:", rewardTx.hash);
   }
 
-  // Persist the protocol address; token/pair addresses stay in env (or the
-  // anvil launch fixture), never in the ui-v2 contract config.
+  // Persist the protocol address; token/pair addresses stay in .env and are
+  // never written to the deployment record or the ui-v2 contract config.
   saveDeployedAddresses({ STAKING: stakingAddress }, hre.network.name);
 }
 

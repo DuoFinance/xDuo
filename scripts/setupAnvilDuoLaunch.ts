@@ -7,7 +7,8 @@ import { saveDeployedAddresses } from "./xContracts";
  *   - create DUO via DuoLaunch with targetRaise = 1000 GAS and P = 99%;
  *   - atomically buy the whole sale allocation (createAndBuy) so graduation
  *     happens in the same tx and the initial LP is burned;
- *   - save DUO + DUOGAS for the staking deployment.
+ *   - print DUO + DUOGAS and the ANVIL_DUO / ANVIL_LP_TOKEN env names for the
+ *     staking deployment.
  *
  * The buyer is the anvil default signer (account 0).
  */
@@ -127,6 +128,8 @@ async function main() {
   console.log(`OWNER=${buyer.address}`);
   console.log(`DUO=${token}`);
   console.log(`DUOGAS=${pair}`);
+  console.log(`ANVIL_DUO=${token}`);
+  console.log(`ANVIL_LP_TOKEN=${pair}`);
 }
 
 main().catch((error) => {

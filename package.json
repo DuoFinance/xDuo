@@ -13,7 +13,6 @@
     "anvil": "bash scripts/liveTest/anvil.sh",
     "anvil:setup": "npx hardhat run scripts/liveTest/setupAnvil.ts --network anvil",
     "anvil:setup:duo": "npx hardhat run scripts/setupAnvilDuoLaunch.ts --network anvil",
-    "anvil:setup:all": "bash scripts/setupAnvilAll.sh",
     "anvil:setup:staking2": "bash scripts/setupAnvilStaking2.sh",
     "anvil:deploy": "hardhat run scripts/deploy.ts --network anvil",
     "testnet:deploy": "hardhat run scripts/deploy.ts --network neoxTestnet",
