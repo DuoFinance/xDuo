@@ -1,33 +1,26 @@
 import { expect } from "chai";
 import { ethers } from "hardhat";
-import type { DuoSwapStaking, DuoToken } from "../typechain-types";
+import type { DuoSwapStaking, TokenTemplate } from "../typechain-types";
 import {
   DrainableToken__factory,
   DuoSwapStaking__factory,
   DuoSwapStakingFactory__factory,
-  DuoToken__factory,
+  TokenTemplate__factory,
 } from "../typechain-types";
 
 describe("DuoSwapStaking — static functions", function () {
   let owner: NonNullable<Awaited<ReturnType<typeof ethers.getSigners>>[number]>;
-  let treasury: NonNullable<Awaited<ReturnType<typeof ethers.getSigners>>[number]>;
   let user: NonNullable<Awaited<ReturnType<typeof ethers.getSigners>>[number]>;
   let staking: DuoSwapStaking;
-  let lpToken: DuoToken;
-  let rewardToken: DuoToken;
+  let lpToken: TokenTemplate;
+  let rewardToken: TokenTemplate;
 
   async function initRewards(stakingAddr: string, amount: bigint) {
-    await rewardToken.initializeAllocation(owner.address);
-    const treasuryAddr = await rewardToken.treasury();
-    const treasurySigner = await ethers.getSigner(treasuryAddr);
-    await rewardToken.connect(treasurySigner).transfer(stakingAddr, amount);
+    await rewardToken.transfer(stakingAddr, amount);
   }
 
   async function fundUserLp(amount: bigint, target?: string) {
-    await lpToken.initializeAllocation(owner.address);
-    const treasuryAddr = await lpToken.treasury();
-    const treasurySigner = await ethers.getSigner(treasuryAddr);
-    await lpToken.connect(treasurySigner).transfer(user.address, amount);
+    await lpToken.transfer(user.address, amount);
     await lpToken
       .connect(user)
       .approve(target ?? (await staking.getAddress()), amount);
@@ -42,16 +35,18 @@ describe("DuoSwapStaking — static functions", function () {
   beforeEach(async function () {
     [owner, , user] = await ethers.getSigners();
 
-    lpToken = await new DuoToken__factory(owner).deploy(
+    lpToken = await new TokenTemplate__factory(owner).deploy(
+      "LP Token",
+      "LP",
       ethers.parseEther("1000000"),
-      owner.address,
       owner.address
     );
     await lpToken.waitForDeployment();
 
-    rewardToken = await new DuoToken__factory(owner).deploy(
+    rewardToken = await new TokenTemplate__factory(owner).deploy(
+      "Reward Token",
+      "DUO",
       ethers.parseEther("1000000"),
-      owner.address,
       owner.address
     );
     await rewardToken.waitForDeployment();

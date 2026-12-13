@@ -39,8 +39,9 @@ function readDeployed(networkName: string): Record<string, unknown> {
  *   2) the DUO sale/token is launched separately (market-dependent);
  *   3) this script deploys DuoSwapStaking.
  *
- * Step 3 can read the two addresses from .env (DUO / LP_TOKEN, network-scoped)
- * or fall back to deployed.<network>.json (DUO / DUOGAS).
+ * Step 3 can read the two addresses from .env (DUO / LP_TOKEN, or DUOGAS for
+ * the pair; network-scoped) or fall back to deployed.<network>.json
+ * (DUO / DUOGAS).
  */
 function resolveTokenAddresses(networkName: string): {
   duoTokenAddress: string;
@@ -51,7 +52,9 @@ function resolveTokenAddresses(networkName: string): {
   const file = deployedPathForNetwork(networkName);
   const deployed = readDeployed(networkName);
   const envDuo = getEnvByNetwork(networkName, "DUO");
-  const envLp = getEnvByNetwork(networkName, "LP_TOKEN");
+  const envLp =
+    getEnvByNetwork(networkName, "LP_TOKEN") ??
+    getEnvByNetwork(networkName, "DUOGAS");
 
   const duoTokenAddress =
     envDuo ?? (typeof deployed.DUO === "string" ? deployed.DUO : undefined);
@@ -97,9 +100,17 @@ async function main() {
 
   const { duoTokenAddress, duoGasPairAddress, duoFromEnv, lpFromEnv } =
     resolveTokenAddresses(hre.network.name);
-  const stakingOwner = getEnvByNetwork(hre.network.name, "STAKING_OWNER") ?? deployer.address;
+  const stakingOwner =
+    getEnvByNetwork(hre.network.name, "STAKING_OWNER") ??
+    getEnvByNetwork(hre.network.name, "TREASURY") ??
+    getEnvByNetwork(hre.network.name, "TREASURY_ADDRESS") ??
+    deployer.address;
+  if (!ethers.isAddress(stakingOwner)) {
+    throw new Error(
+      `Invalid STAKING_OWNER/TREASURY address: ${JSON.stringify(stakingOwner)}`,
+    );
+  }
   const rewardBlocks = BigInt(getEnvByNetwork(hre.network.name, "STAKING_REWARD_BLOCKS") ?? "0");
-  const shouldInitAllocation = parseBool(getEnvByNetwork(hre.network.name, "INIT_ALLOCATION"));
   const shouldStartRewards = parseBool(getEnvByNetwork(hre.network.name, "INIT_REWARDS"));
   if (shouldStartRewards && rewardBlocks <= 0n) {
     throw new Error("STAKING_REWARD_BLOCKS must be set when INIT_REWARDS=true.");
@@ -139,16 +150,6 @@ async function main() {
 
   console.log("DuoSwapStaking for %s:", lpToken, stakingAddress);
   console.log("Deploy tx:", staking.deploymentTransaction()?.hash ?? "unknown");
-
-  if (shouldInitAllocation) {
-    const duoToken = await ethers.getContractAt("DuoToken", duoTokenAddress);
-    const allocationTx = await duoToken.initializeAllocation(
-      stakingAddress,
-      overrides,
-    );
-    await allocationTx.wait();
-    console.log("initializeAllocation tx:", allocationTx.hash);
-  }
 
   if (shouldStartRewards) {
     const rewardTx = await staking.startRewards(rewardBlocks, overrides);

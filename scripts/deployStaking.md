@@ -16,17 +16,20 @@ right:
 
 2. **DUO launch (market-dependent)**
 
-   Launch DUO through the chosen mechanism, then set the reward token and the
-   DUO/GAS pair in `.env` (network-scoped):
+   Launch DUO through DuoLaunch, then set the reward token and the DUO/GAS
+   pair in `.env` (network-scoped). Staking never deploys DUO itself:
 
    ```dotenv
    DUO_TESTNET_DUO=0x...
    DUO_TESTNET_LP_TOKEN=0x...
-   # or DUO_MAINNET_DUO / DUO_MAINNET_LP_TOKEN
+   # DUO_TESTNET_DUOGAS=0x... is accepted as an alias for LP_TOKEN
+   DUO_TESTNET_STAKING_OWNER=0x...   # optional; defaults to TREASURY then deployer
+   DUO_TESTNET_TREASURY=0x...
+   # or DUO_MAINNET_* equivalents
    ```
 
-   If these are empty, step 3 falls back to `DUO` / `DUOGAS` in
-   `deployed.<network>.json`.
+   If the addresses are empty, step 3 falls back to `DUO` / `DUOGAS` in
+   `deployed.<network>.json` (the `setupAnvilDuoLaunch.ts` record on anvil).
 
 3. **DuoSwapStaking**
 
@@ -34,9 +37,9 @@ right:
    npm run testnet:deploy:staking   # or mainnet:deploy:staking
    ```
 
-   `scripts/deployStaking.ts` deploys `DuoSwapStaking(lpToken=LP_TOKEN,
-   rewardToken=DUO, owner=STAKING_OWNER or deployer)` and writes `DUO`,
-   `DUOGAS` and `STAKING` back to `deployed.<network>.json`.
+   `scripts/deployStaking.ts` deploys `DuoSwapStaking(lpToken=LP_TOKEN/DUOGAS,
+   rewardToken=DUO, owner=STAKING_OWNER or TREASURY or deployer)` and writes
+   `DUO`, `DUOGAS` and `STAKING` back to `deployed.<network>.json`.
 
 ## Management
 
@@ -79,6 +82,6 @@ does the full local deployment (core, DUO at 99%, burned LP, staking) and writes
 
 ## Legacy
 
-`scripts/deployDuoStaking.ts`, `scripts/deployDuoPair.ts` and
-`scripts/manageStaking.ts` remain for reference, but their npm scripts have
-been removed. They belong to the old DuoToken-based flow.
+`scripts/manageStaking.ts` remains for reference. New deployments use
+`deployStaking.ts` and `manageStaking2`; DUO itself is created by the
+Launchpad, never by the staking deployment.

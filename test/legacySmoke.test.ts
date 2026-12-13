@@ -3,17 +3,15 @@ import { ethers } from "hardhat";
 import type {
   DuoSwapStaking,
   DuoSwapStakingFactory,
-  DuoToken,
+  TokenTemplate,
   UniswapV2Factory,
   UniswapV2Pair,
   UniswapV2Router02,
-  DuoLaunch,
-  TokenTemplate
+  DuoLaunch
 } from "../typechain-types";
 import {
   DuoSwapStaking__factory,
   DuoSwapStakingFactory__factory,
-  DuoToken__factory,
   UniswapV2Factory__factory,
   UniswapV2Pair__factory,
   UniswapV2Router02__factory,
@@ -23,11 +21,12 @@ import {
 
 describe("Uni2 legacy NeoX smoke", function () {
   it("deploys core router plus auxiliary contracts", async function () {
-    const [owner, treasury, user] = await ethers.getSigners();
+    const [owner, , user] = await ethers.getSigners();
 
-    const duoToken: DuoToken = await new DuoToken__factory(owner).deploy(
+    const duoToken: TokenTemplate = await new TokenTemplate__factory(owner).deploy(
+      "Wrapped Gas",
+      "WGAS",
       ethers.parseEther("1000000"),
-      treasury.address,
       owner.address
     );
     await duoToken.waitForDeployment();
@@ -45,16 +44,18 @@ describe("Uni2 legacy NeoX smoke", function () {
     expect(await router.factory()).to.equal(await factory.getAddress());
 
     // lp and reward must be distinct tokens (STAKING: SAME_TOKEN guard)
-    const lpToken: DuoToken = await new DuoToken__factory(owner).deploy(
+    const lpToken: TokenTemplate = await new TokenTemplate__factory(owner).deploy(
+      "LP Token",
+      "LP",
       ethers.parseEther("1000000"),
-      treasury.address,
       owner.address
     );
     await lpToken.waitForDeployment();
 
-    const rewardToken: DuoToken = await new DuoToken__factory(owner).deploy(
+    const rewardToken: TokenTemplate = await new TokenTemplate__factory(owner).deploy(
+      "Reward Token",
+      "DUO",
       ethers.parseEther("1000000"),
-      treasury.address,
       owner.address
     );
     await rewardToken.waitForDeployment();
@@ -66,8 +67,8 @@ describe("Uni2 legacy NeoX smoke", function () {
     );
     await staking.waitForDeployment();
 
-    await rewardToken.initializeAllocation(await staking.getAddress());
-    await lpToken.initializeAllocation(user.address);
+    await rewardToken.transfer(await staking.getAddress(), ethers.parseEther("1000"));
+    await lpToken.transfer(user.address, ethers.parseEther("1000"));
     await staking.startRewards(10n);
 
     await lpToken.connect(user).approve(await staking.getAddress(), ethers.parseEther("100"));
@@ -80,18 +81,20 @@ describe("Uni2 legacy NeoX smoke", function () {
   });
 
   it("funds and starts rewards for a new pool in one tx", async function () {
-    const [owner, treasury] = await ethers.getSigners();
+    const [owner] = await ethers.getSigners();
 
-    const lpToken: DuoToken = await new DuoToken__factory(owner).deploy(
+    const lpToken: TokenTemplate = await new TokenTemplate__factory(owner).deploy(
+      "LP Token",
+      "LP",
       ethers.parseEther("1000000"),
-      treasury.address,
       owner.address
     );
     await lpToken.waitForDeployment();
 
-    const rewardToken: DuoToken = await new DuoToken__factory(owner).deploy(
+    const rewardToken: TokenTemplate = await new TokenTemplate__factory(owner).deploy(
+      "Reward Token",
+      "DUO",
       ethers.parseEther("1000000"),
-      treasury.address,
       owner.address
     );
     await rewardToken.waitForDeployment();
@@ -104,28 +107,28 @@ describe("Uni2 legacy NeoX smoke", function () {
     await staking.waitForDeployment();
 
     const rewardAmount = ethers.parseEther("100");
-    await rewardToken.initializeAllocation(await staking.getAddress());
-    await rewardToken.connect(treasury).transfer(owner.address, rewardAmount);
     await rewardToken.approve(await staking.getAddress(), rewardAmount);
     await staking.addRewardsForNewPool(rewardAmount, 10n);
 
     expect(await staking.rewardsStarted()).to.equal(true);
-    expect(await staking.rewardPerBlock()).to.equal(ethers.parseEther("50010"));
+    expect(await staking.rewardPerBlock()).to.equal(ethers.parseEther("10"));
   });
 
   it("adds rewards to an existing pool and refreshes the schedule", async function () {
-    const [owner, treasury] = await ethers.getSigners();
+    const [owner] = await ethers.getSigners();
 
-    const lpToken: DuoToken = await new DuoToken__factory(owner).deploy(
+    const lpToken: TokenTemplate = await new TokenTemplate__factory(owner).deploy(
+      "LP Token",
+      "LP",
       ethers.parseEther("1000000"),
-      treasury.address,
       owner.address
     );
     await lpToken.waitForDeployment();
 
-    const rewardToken: DuoToken = await new DuoToken__factory(owner).deploy(
+    const rewardToken: TokenTemplate = await new TokenTemplate__factory(owner).deploy(
+      "Reward Token",
+      "DUO",
       ethers.parseEther("1000000"),
-      treasury.address,
       owner.address
     );
     await rewardToken.waitForDeployment();
@@ -137,14 +140,13 @@ describe("Uni2 legacy NeoX smoke", function () {
     );
     await staking.waitForDeployment();
 
-    await rewardToken.initializeAllocation(await staking.getAddress());
+    await rewardToken.transfer(await staking.getAddress(), ethers.parseEther("1000"));
     await staking.startRewards(10n);
     const previousRewardPerBlock = await staking.rewardPerBlock();
     await ethers.provider.send("evm_mine", []);
     await ethers.provider.send("evm_mine", []);
 
     const extraReward = ethers.parseEther("50");
-    await rewardToken.connect(treasury).transfer(owner.address, extraReward);
     await rewardToken.approve(await staking.getAddress(), extraReward);
     await staking.addRewardsForExistingPool(extraReward, 5n);
 
@@ -155,18 +157,19 @@ describe("Uni2 legacy NeoX smoke", function () {
   it("creates a new pool with explicit params and starts rewards in one flow", async function () {
     const [owner, , poolOwner] = await ethers.getSigners();
 
-    const osToken: DuoToken = await new DuoToken__factory(owner).deploy(
+    const osToken: TokenTemplate = await new TokenTemplate__factory(owner).deploy(
+      "Reward Token",
+      "DUO",
       ethers.parseEther("1000000"),
-      owner.address,
       owner.address
     );
     await osToken.waitForDeployment();
-    await osToken.initializeAllocation(poolOwner.address);
 
     // lp must differ from the reward token (STAKING: SAME_TOKEN guard)
-    const lpToken: DuoToken = await new DuoToken__factory(owner).deploy(
+    const lpToken: TokenTemplate = await new TokenTemplate__factory(owner).deploy(
+      "LP Token",
+      "LP",
       ethers.parseEther("1000000"),
-      owner.address,
       owner.address
     );
     await lpToken.waitForDeployment();

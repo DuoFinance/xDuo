@@ -8,7 +8,7 @@
  * address env keys are optional; start/add amount and blocks are CLI flags.
  *
  * Unlike the legacy manageStaking.ts this script:
- *   - does not assume DuoToken / initializeAllocation;
+ *   - does not assume a legacy DuoToken allocation;
  *   - supports the first quarter via fundAndStartRewards();
  *   - supports quarterly addRewards() top-ups;
  *   - resolves DUO / LP explicitly (or derives the launch pair);

@@ -99,7 +99,7 @@ export ANVIL_STAKING_OWNER="$OWNER"
 
 echo
 echo "── 3. deployStaking.ts (DUOGAS / DUO) ─────────────────────────"
-ANVIL_INIT_ALLOCATION=false ANVIL_INIT_REWARDS=false \
+ANVIL_INIT_REWARDS=false \
   npx hardhat run scripts/deployStaking.ts --network anvil
 
 echo

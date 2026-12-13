@@ -7,7 +7,6 @@ bonding-curve contract (`x*y=k` virtual pool) that auto-creates a Uniswap V2 poo
 
 - `contracts/UniswapV2*.sol` — frozen Uniswap V2 core/periphery (vendor code, do not modify)
 - `contracts/duoLaunch/` — DuoLaunch fair-launch (`DuoLaunch.sol`, `CurveMath.sol`, `Constants.sol`, `IDuo.sol`, `TokenTemplate.sol`, `IUniswapV2.sol`)
-- `contracts/duo/` — `DuoToken`, `MockUSDT` (test token: 1M supply, 4 decimals)
 - `contracts/interfaces/`, `contracts/libraries/` — shared Uniswap V2 interfaces/math
 - `contracts/test/` — test helpers (reentrancy/griefing mocks)
 - `test/` — Hardhat tests, `testsol/` — Forge tests, `scripts/liveTest/` — Anvil live tests
@@ -68,7 +67,6 @@ Graduation preserves price continuity (bonding-curve close ≈ Uniswap open). Po
 
 - `UniswapV2Factory`, `UniswapV2Pair`, `UniswapV2ERC20`, `Weth9`: `0.5.16`
 - `UniswapV2Router01`, `UniswapV2Router02`: `0.6.6`
-- `duo/` (`DuoToken`, `MockUSDT`): `0.8.26`
 - `duoLaunch/` (`DuoLaunch`, `IDuo`, `TokenTemplate`, `CurveMath`, `Constants`): `0.8.24` source, built with `0.8.26` + `viaIR`
 
 Hardhat and Foundry both pin DuoLaunch to solc `0.8.26`, optimizer runs `200`, and `viaIR` so tests and deployment use the same compiler settings.
@@ -124,8 +122,6 @@ npm run test             # both
 npm run test:live        # anvil live tests (scripts/liveTest/runAll.sh)
 npm run deploy:testnet   # Factory + Router + DuoLaunch → neoxTestnet
 npm run deploy:mainnet   # Factory + Router + DuoLaunch → neoxMainnet
-npm run deploy:usdt:testnet  # MockUSDT (test token) → neoxTestnet
-npm run deploy:usdt:mainnet  # MockUSDT (test token) → neoxMainnet
 ```
 
 Deployment scripts keep address files separate by network:
@@ -142,7 +138,6 @@ git-ignored), and `scripts/liveTest/*.ts` read it through `loadDeployed()`.
 
 - The router expects the official NeoX wrapped gas token address in `*_WGAS_ADDRESS`.
 - The fork only localizes imports; it does not intentionally alter the AMM math or fee logic.
-- `MockUSDT` (`contracts/duo/MockUSDT.sol`) is a test-only token (1M supply, 4 decimals) — do not use on mainnet as a real stablecoin.
 
 
 ## License
