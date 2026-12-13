@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
-# Build an anvil test environment for the DuoLaunch-token staking flow.
+# Deploy DuoSwapStaking only.
 #
-#  1. ensure anvil + WGAS on anvil
-#  2. scripts/deploy.ts            (canonical Factory/Router + DuoLaunch stack)
-#  3. scripts/setupAnvilDuoLaunch.ts (create DUO, buy 99%, graduate, burn LP)
-#  4. scripts/deployStaking.ts     (staking for DUOGAS/DUO, owner = anvil #0)
+# This script intentionally does NOT deploy the core stack, DUO, or the
+# DUO/GAS pair. Those must already exist:
+#   - core:     pnpm anvil:setup / pnpm anvil:deploy
+#   - DUO pair: pnpm anvil:setup:duo
 #
-# The UI/app is not started. Re-running against a dirty anvil will be refused
-# by deploy.ts (it protects the existing launch stack); restart anvil first.
+# DUO / LP source (first match):
+#   ANVIL_DUO / ANVIL_LP_TOKEN (or ANVIL_DUOGAS)
+#   DUO / LP_TOKEN / DUOGAS env
+#   deployed.anvil.json DUO / DUOGAS
+#
+# For the full fresh-anvil fixture (core + DUO + staking) use:
+#   pnpm anvil:setup:all
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 mkdir -p /tmp/opencode
 
-# Load the repo .env (same values Hardhat would read) so RPC_URL matches.
 if [[ -f .env ]]; then
   set -a
   # shellcheck disable=SC1091
@@ -32,22 +36,8 @@ rpc_up() {
 }
 
 if ! rpc_up; then
-  if ! command -v anvil >/dev/null 2>&1; then
-    echo "anvil not found. Install Foundry first." >&2
-    exit 1
-  fi
-  echo "Anvil not running; starting a fresh anvil on $RPC_URL (chain-id 1337)..."
-  nohup anvil --chain-id 1337 --port 8545 --silent \
-    > /tmp/opencode/anvil-setup-staking2.log 2>&1 &
-  for _ in $(seq 1 40); do
-    rpc_up && break
-    sleep 0.25
-  done
-fi
-
-if ! rpc_up; then
   echo "Anvil is not reachable at $RPC_URL." >&2
-  echo "Start a NeoX fork yourself (scripts/liveTest/anvil.sh) or a fresh anvil, then re-run." >&2
+  echo "Start it first, e.g. pnpm anvil:setup:all (fresh fixture) or scripts/liveTest/anvil.sh." >&2
   exit 1
 fi
 
@@ -61,62 +51,63 @@ if [[ "$CHAIN_ID_ACTUAL" != "$CHAIN_ID_EXPECTED" ]]; then
   exit 1
 fi
 
-# Start from a clean deployment record so stale deterministic addresses from a
-# previous anvil run cannot collide with the new deployment sequence.
-if [[ -f deployed.anvil.json ]]; then
-  BACKUP="/tmp/opencode/deployed.anvil.json.bak.$(date +%s)"
-  mv deployed.anvil.json "$BACKUP"
-  echo "Backed up deployed.anvil.json -> $BACKUP"
-fi
+# Resolve DUO / LP from env first, then the anvil launch record.
+RESOLVED="$(node - <<'NODE'
+const fs = require('fs');
+let record = {};
+try { record = JSON.parse(fs.readFileSync('deployed.anvil.json', 'utf8')); } catch {}
+const pick = (...values) => values.find((v) => typeof v === 'string' && v.trim() !== '')?.trim() ?? '';
+const duo = pick(process.env.ANVIL_DUO, process.env.DUO, record.DUO);
+const lp = pick(process.env.ANVIL_LP_TOKEN, process.env.ANVIL_DUOGAS, process.env.LP_TOKEN, process.env.DUOGAS, record.DUOGAS);
+console.log(`DUO=${duo}`);
+console.log(`DUOGAS=${lp}`);
+NODE
+)"
+DUO="$(printf '%s\n' "$RESOLVED" | sed -n 's/^DUO=//p')"
+DUOGAS="$(printf '%s\n' "$RESOLVED" | sed -n 's/^DUOGAS=//p')"
 
-WGAS_LOG="$(mktemp)"
-echo
-echo "── 0. ensure WGAS ─────────────────────────────────────────────"
-npx hardhat run scripts/setupAnvilWgas.ts --network anvil | tee "$WGAS_LOG"
-WGAS="$(grep '^WGAS_ADDRESS=' "$WGAS_LOG" | tail -1 | cut -d= -f2 || true)"
-rm -f "$WGAS_LOG"
-if [[ ! "$WGAS" =~ ^0x[0-9a-fA-F]{40}$ ]]; then
-  echo "Failed to resolve WGAS address." >&2
+if [[ ! "$DUO" =~ ^0x[0-9a-fA-F]{40}$ ]]; then
+  echo "Missing DUO address. Run 'pnpm anvil:setup:duo' first or set ANVIL_DUO." >&2
   exit 1
 fi
-export ANVIL_WGAS_ADDRESS="$WGAS"
-
-echo
-echo "── 1. deploy.ts (Factory/Router/DuoLaunch/DuoLaunchFactory) ───"
-npx hardhat run scripts/deploy.ts --network anvil
-
-DUO_LOG="$(mktemp)"
-echo
-echo "── 2. create DUO via DuoLaunch (99%, 1000 GAS) ────────────────"
-npx hardhat run scripts/setupAnvilDuoLaunch.ts --network anvil | tee "$DUO_LOG"
-OWNER="$(grep '^OWNER=' "$DUO_LOG" | tail -1 | cut -d= -f2 || true)"
-rm -f "$DUO_LOG"
-if [[ ! "$OWNER" =~ ^0x[0-9a-fA-F]{40}$ ]]; then
-  echo "Failed to resolve the buyer/owner address." >&2
+if [[ ! "$DUOGAS" =~ ^0x[0-9a-fA-F]{40}$ ]]; then
+  echo "Missing DUO/GAS pair address. Run 'pnpm anvil:setup:duo' first or set ANVIL_LP_TOKEN." >&2
   exit 1
 fi
-export ANVIL_STAKING_OWNER="$OWNER"
+
+code_of() {
+  curl -s -m 3 -X POST -H 'Content-Type: application/json' \
+    --data "{\"jsonrpc\":\"2.0\",\"method\":\"eth_getCode\",\"params\":[\"$1\",\"latest\"],\"id\":1}" \
+    "$RPC_URL" | sed -E 's/.*"result":"([^"]*)".*/\1/'
+}
+
+for pair in "DUO:$DUO" "DUOGAS:$DUOGAS"; do
+  label="${pair%%:*}"
+  address="${pair#*:}"
+  code="$(code_of "$address")"
+  if [[ -z "$code" || "$code" == "0x" ]]; then
+    echo "$label has no code at $address on anvil. Run 'pnpm anvil:setup:duo' first." >&2
+    exit 1
+  fi
+done
+
+export ANVIL_DUO="$DUO"
+export ANVIL_LP_TOKEN="$DUOGAS"
 
 echo
-echo "── 3. deployStaking.ts (DUOGAS / DUO) ─────────────────────────"
+echo "── deployStaking.ts (DUOGAS / DUO, staking only) ──────────────"
+echo "  DUO:    $DUO"
+echo "  DUOGAS: $DUOGAS"
 ANVIL_INIT_REWARDS=false \
   npx hardhat run scripts/deployStaking.ts --network anvil
 
 echo
-echo "── test environment ready ─────────────────────────────────────"
+echo "── staking deployed ──────────────────────────────────────────"
 node - <<'NODE'
 const d = require('./deployed.anvil.json');
-const owner = process.env.ANVIL_STAKING_OWNER || '';
-const keys = ['FACTORY','ROUTER','BONDING','DUOLAUNCH_FACTORY','DUOLAUNCH_ROUTER','WGAS','DUO','DUOGAS','STAKING'];
-for (const key of keys) {
-  if (d[key]) console.log(`${key}=${d[key]}`);
-}
-console.log(`OWNER=${owner}`);
-console.log('');
-console.log('manageStaking2 reads these from deployed.anvil.json (no env needed):');
-console.log(`  STAKING=${d.STAKING || ''}`);
-console.log(`  DUO=${d.DUO || ''}`);
-console.log(`  DUOGAS=${d.DUOGAS || ''}`);
+console.log(`STAKING=${d.STAKING || ''}`);
+console.log(`DUO=${d.DUO || ''}`);
+console.log(`DUOGAS=${d.DUOGAS || ''}`);
 console.log('');
 console.log('Next:');
 console.log('  ./scripts/manageStaking2.sh status');
