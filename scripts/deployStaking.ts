@@ -157,16 +157,9 @@ async function main() {
     console.log("startRewards tx:", rewardTx.hash);
   }
 
-  // Persist all three so manageStaking2 can resolve them from deployment
-  // records without any staking address env.
-  saveDeployedAddresses(
-    {
-      DUO: duoTokenAddress,
-      DUOGAS: duoGasPairAddress,
-      STAKING: stakingAddress,
-    },
-    hre.network.name,
-  );
+  // Persist the protocol address; token/pair addresses stay in env (or the
+  // anvil launch fixture), never in the ui-v2 contract config.
+  saveDeployedAddresses({ STAKING: stakingAddress }, hre.network.name);
 }
 
 main().catch((error) => {

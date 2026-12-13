@@ -102,15 +102,16 @@ describe("xContracts ui-v2 sync", () => {
     expect(read(X_LEGACY_FILE)).to.deep.equal(ANVIL);
   });
 
-  it("keeps keys written by other deploy scripts (e.g. USDT)", () => {
-    saveXContracts({ ...ANVIL, USDT: addr(0x54) }, "anvil");
+  it("strips token/pair keys from the ui-v2 config", () => {
+    saveXContracts({ ...ANVIL, USDT: addr(0x54), DUO: addr(0x55) }, "anvil");
     saveXContracts({ BONDING: addr(0x59) }, "anvil");
 
     const file = read(X_MODE_FILES.selfnet);
     expect(file.FACTORY).to.equal(ANVIL.FACTORY);
     expect(file.ROUTER).to.equal(ANVIL.ROUTER);
     expect(file.BONDING).to.equal(addr(0x59));
-    expect(file.USDT).to.equal(addr(0x54));
+    expect(file.USDT).to.equal(undefined);
+    expect(file.DUO).to.equal(undefined);
   });
 
   it("rejects invalid addresses before writing anything", () => {

@@ -39,15 +39,18 @@ right:
 
    `scripts/deployStaking.ts` deploys `DuoSwapStaking(lpToken=LP_TOKEN/DUOGAS,
    rewardToken=DUO, owner=STAKING_OWNER or TREASURY or deployer)` and writes
-   `DUO`, `DUOGAS` and `STAKING` back to `deployed.<network>.json`.
+   only `STAKING` back to `deployed.<network>.json`; token and pair addresses
+   are never written to the protocol/UI config.
 
 ## Management
 
-`manageStaking2` reads `STAKING` / `DUO` / `DUOGAS` from the deployment record;
-no staking address env is required.
+`manageStaking2` resolves `DUO2/DUO` and `LP_TOKEN2/LP_TOKEN/DUOGAS` from CLI
+flags or the network-scoped `.env` first, then falls back to the local anvil
+launch record. On public networks set the env keys; no token deploy is needed.
 
 ```sh
-npm run testnet:manage:staking2 -- status
+DUO_TESTNET_DUO=0x... DUO_TESTNET_LP_TOKEN=0x... \
+  npm run testnet:manage:staking2 -- status
 npm run testnet:manage:staking2 -- start --amount 1000000 --blocks 2592000
 npm run testnet:manage:staking2 -- add   --amount 1000000 --blocks 2592000
 npm run testnet:manage:staking2 -- recover --max --to 0x...

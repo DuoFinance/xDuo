@@ -193,12 +193,27 @@ export function saveDeployedAddresses(
  * only reads it when NETWORK_MODE=selfnet), so public deployments must never
  * overwrite it.
  *
- * - Existing keys are preserved (a base-only run never wipes USDT/DUO/...).
+ * - Existing protocol keys are preserved; token/pair keys (DUO/DUOGAS/USDT)
+ *   are stripped from the frontend config on every write.
  * - Every provided value must be a valid 0x address — invalid/empty values
  *   throw BEFORE anything is written (JSON.stringify would silently drop
  *   `undefined`, producing a valid-looking file with missing keys).
  * - Writes are atomic (tmp + rename) with a read-back assert.
  */
+/** Only protocol infrastructure belongs in the frontend contract config. */
+const UI_CONTRACT_KEYS = new Set([
+  "FACTORY",
+  "ROUTER",
+  "BONDING",
+  "DUOLAUNCH_FACTORY",
+  "DUOLAUNCH_ROUTER",
+  "WGAS",
+  "STAKING",
+]);
+
+/** Legacy token/pair fields must never survive in the frontend config. */
+const LEGACY_TOKEN_KEYS = ["DUO", "DUOGAS", "USDT", "PAIR", "LP_TOKEN"];
+
 export function saveXContracts(
   partial: Record<string, string | undefined>,
   hreNetworkName: string,
@@ -211,6 +226,15 @@ export function saveXContracts(
     return {};
   }
   const clean = validateAddresses(partial);
+  const uiClean = Object.fromEntries(
+    Object.entries(clean).filter(([key]) => UI_CONTRACT_KEYS.has(key)),
+  );
+  if (Object.keys(uiClean).length === 0) {
+    console.log(
+      "[xContracts] skip ui-v2 sync (no protocol infrastructure addresses)",
+    );
+    return {};
+  }
   const dir = findUiDeployedContractsDir();
   const files = [MODE_FILES[mode]];
   if (mode === "selfnet") {
@@ -222,9 +246,10 @@ export function saveXContracts(
   }
   for (const file of files) {
     const target = path.join(dir, file);
-    const merged = { ...loadJsonObject(target), ...clean };
+    const merged = { ...loadJsonObject(target), ...uiClean };
+    for (const key of LEGACY_TOKEN_KEYS) delete merged[key];
     atomicWriteJson(target, merged);
     console.log(`[xContracts] synced ui-v2 -> ${target}`);
   }
-  return clean;
+  return uiClean;
 }
