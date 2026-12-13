@@ -60,12 +60,18 @@ function resolveTokenAddresses(networkName: string): {
 
   if (!duoTokenAddress || !ethers.isAddress(duoTokenAddress)) {
     throw new Error(
-      `Missing reward token. Set DUO (network-scoped) or DUO in ${path.basename(file)}.`,
+      `Missing reward token. Set DUO (network-scoped) or DUO in ${path.basename(file)}.` +
+        (networkName === "anvil"
+          ? " Run `pnpm anvil:setup:duo` first (or `pnpm anvil:setup:staking2` for the full local stack)."
+          : ""),
     );
   }
   if (!duoGasPairAddress || !ethers.isAddress(duoGasPairAddress)) {
     throw new Error(
-      `Missing LP token. Set LP_TOKEN (network-scoped) or DUOGAS in ${path.basename(file)}.`,
+      `Missing LP token. Set LP_TOKEN (network-scoped) or DUOGAS in ${path.basename(file)}.` +
+        (networkName === "anvil"
+          ? " Run `pnpm anvil:setup:duo` first (or `pnpm anvil:setup:staking2` for the full local stack)."
+          : ""),
     );
   }
 

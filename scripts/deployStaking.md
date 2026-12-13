@@ -55,14 +55,27 @@ Amounts are human-readable DUO by default.
 
 ## Anvil
 
+The reward token (`DUO`) and the `DUO/GAS` LP pair must exist **before**
+staking. On a fresh anvil, run the full setup:
+
 ```sh
 npm run anvil:setup:staking2
 ./scripts/manageStaking2.sh status
 ./scripts/manageStaking2.sh start --amount 1000000 --blocks 2592000
 ```
 
-The setup script does the full local deployment (core, DUO at 99%, burned LP,
-staking) and writes `deployed.anvil.json`; `.env` is not required.
+Or run the same steps manually:
+
+```sh
+npm run anvil:setup          # core stack
+npm run anvil:setup:duo      # create DUO, graduate, write DUO/DUOGAS
+npm run anvil:deploy:staking # deploy DuoSwapStaking for DUO/GAS
+```
+
+`anvil:deploy:staking` on its own fails with `Missing reward token` when
+`deployed.anvil.json` has no `DUO`/`DUOGAS`; that is expected. The setup script
+does the full local deployment (core, DUO at 99%, burned LP, staking) and writes
+`deployed.anvil.json`; `.env` is not required.
 
 ## Legacy
 
