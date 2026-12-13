@@ -28,9 +28,10 @@ right:
    # or DUO_MAINNET_* equivalents
    ```
 
-   Both values are **required in `.env`**. `deployStaking.ts` never falls back
-   to `deployed.<network>.json`; a missing or invalid address aborts before
-   deployment.
+   Both values are **required in `.env`**. Network-scoped keys are preferred;
+   unscoped `DUO` / `LP_TOKEN` / `DUOGAS` are accepted as fallbacks.
+   `deployStaking.ts` never falls back to `deployed.<network>.json`; a missing
+   or invalid address aborts before deployment.
 
 3. **DuoSwapStaking**
 
