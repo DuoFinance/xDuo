@@ -58,7 +58,7 @@ async function main() {
   const tx = await duoLaunch
     .connect(buyer)
     .createAndBuy(
-      "DuoSwap",
+      "BonDuo",
       "DUO",
       graduationBps,
       targetRaise,
