@@ -18,7 +18,6 @@
  * Actions:
  *   status        read-only snapshot + warnings (default)
  *   verify        strict owner / token / LP / accounting checks
- *   create-pool   factory.createPool(lp, DUO, treasury)
  *   approve       approve DUO for the staking contract
  *   start         first quarter: fundAndStartRewards(amount, blocks)
  *   add           later quarters: addRewards(amount, blocks)
@@ -41,7 +40,6 @@
  *   LP_TOKEN2 / --lp            staked LP; falls back to DUOGAS, then
  *                               DUOLAUNCH_FACTORY.getPair(DUO, WGAS)
  *   STAKING_OWNER2 / --owner    expected owner (optional; verified)
- *   STAKING_FACTORY / --factory DuoSwapStakingFactory (create-pool)
  *   DUOLAUNCH_FACTORY           used to derive the launch pair
  *   WGAS                        paired token (defaults to chain config)
  *
@@ -58,7 +56,6 @@ import { deployedPathForNetwork } from "./deployedAddresses";
 type Action =
   | "status"
   | "verify"
-  | "create-pool"
   | "approve"
   | "start"
   | "add"
@@ -90,12 +87,6 @@ const ERC20_ABI = [
   "function balanceOf(address) view returns (uint256)",
   "function allowance(address,address) view returns (uint256)",
   "function approve(address,uint256) returns (bool)",
-];
-
-const STAKING_FACTORY_ABI = [
-  "function owner() view returns (address)",
-  "function createPool(address,address,address) returns (address)",
-  "event PoolCreated(address indexed staking, address indexed lpToken, address indexed rewardToken, address stakingOwner, uint256 rewardAmount, uint256 rewardBlocks)",
 ];
 
 const DUOLAUNCH_FACTORY_ABI = [
@@ -564,98 +555,6 @@ async function main(): Promise<void> {
     chain.antiMevRpcUrl ? "anti-mev/private RPC" : "standard RPC",
   );
   console.log("Action:", action);
-
-  if (action === "create-pool") {
-    const factoryAddress = isAddress(
-      pick(opt("factory"), env("STAKING_FACTORY"), deployedAddress("STAKING_FACTORY")),
-      "STAKING_FACTORY",
-    );
-    const duoAddress = isAddress(
-      pick(opt("duo"), env("DUO2"), env("DUO")) ??
-        deployedAddress("DUO"),
-      "DUO2 (or --duo)",
-    );
-    const lpAddress = isAddress(
-      pick(
-        opt("lp"),
-        env("LP_TOKEN2"),
-        env("LP_TOKEN"),
-        env("DUOGAS"),
-      ) ??
-        deployedAddress("DUOGAS") ??
-        (await resolveExpectedLp(duoAddress)),
-      "LP_TOKEN2 (or --lp)",
-    );
-    const stakingOwner = isAddress(
-      pick(
-        opt("owner"),
-        env("STAKING_OWNER2"),
-        env("STAKING_OWNER"),
-        env("TREASURY"),
-      ) ?? signer.address,
-      "STAKING_OWNER2 (or --owner)",
-    );
-    if (lpAddress.toLowerCase() === duoAddress.toLowerCase()) {
-      throw new Error("lpToken and rewardToken must differ");
-    }
-
-    const factory: any = await ethers.getContractAt(
-      STAKING_FACTORY_ABI,
-      factoryAddress,
-    );
-    const factoryOwner: string = await factory.owner();
-    if (factoryOwner.toLowerCase() !== signer.address.toLowerCase() && !encode) {
-      throw new Error(
-        `Signer ${signer.address} is not the factory owner (${factoryOwner}). Use --encode.`,
-      );
-    }
-
-    console.log("factory:", factoryAddress);
-    console.log("factory owner:", factoryOwner);
-    console.log("lpToken:", lpAddress);
-    console.log("rewardToken:", duoAddress);
-    console.log("stakingOwner:", stakingOwner);
-
-    if (encode) {
-      printEncoded(
-        "createPool",
-        factoryAddress,
-        factory.interface.encodeFunctionData("createPool", [
-          lpAddress,
-          duoAddress,
-          stakingOwner,
-        ]),
-      );
-      return;
-    }
-    if (dryRun) {
-      console.log("dry-run: createPool not sent");
-      return;
-    }
-
-    const tx = await factory
-      .connect(signer)
-      .createPool(lpAddress, duoAddress, stakingOwner, overrides);
-    const receipt = await tx.wait();
-    console.log("createPool tx:", tx.hash);
-    const created = receipt.logs
-      .map((log: any) => {
-        try {
-          return factory.interface.parseLog(log);
-        } catch {
-          return null;
-        }
-      })
-      .find((parsed: any) => parsed?.name === "PoolCreated");
-    if (!created) {
-      console.log("PoolCreated event not found in receipt");
-      return;
-    }
-    console.log("STAKING2=" + created.args.staking);
-    console.log("lpToken=" + created.args.lpToken);
-    console.log("rewardToken=" + created.args.rewardToken);
-    return;
-  }
 
   if (action === "status" || action === "verify") {
     const { staking, stakingAddress, state } = await resolveStaking();

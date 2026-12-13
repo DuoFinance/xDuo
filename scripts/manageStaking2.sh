@@ -11,7 +11,6 @@
 #   npm run anvil:manage:staking -- start   --amount 1000000 --days 90 --block-time 1
 #   npm run anvil:manage:staking -- add     --amount 1000000 --blocks 2592000
 #   npm run anvil:manage:staking -- recover --max --to 0x...
-#   npm run anvil:manage:staking -- create-pool --duo 0x... --lp 0x... --owner 0x...
 #
 # Testnet/mainnet use the matching prefix:
 #   npm run testnet:manage:staking -- status
@@ -47,7 +46,6 @@ Usage: scripts/manageStaking2.sh <action> [options]
 Actions:
   status        read-only snapshot + warnings (default)
   verify        strict owner / token / LP / accounting checks
-  create-pool   factory.createPool(lp, DUO, treasury)
   approve       approve DUO for the staking contract
   start         first quarter: fundAndStartRewards(amount, blocks)
   add           later quarters: addRewards(amount, blocks)
@@ -59,7 +57,6 @@ Options:
   --duo <addr>                DUO reward token (DUO2)
   --lp <addr>                 staked LP (LP_TOKEN2); derived from launch pair if omitted
   --owner <addr>              expected staking owner (STAKING_OWNER2)
-  --factory <addr>            DuoSwapStakingFactory (STAKING_FACTORY)
   --duolaunch-factory <addr>  used to derive the launch pair
   --wgas <addr>               paired token (WGAS)
   --amount <duo>              human-readable DUO amount (or base units with --raw)
@@ -120,10 +117,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     --owner)
       STAKING_OWNER2="${2:?missing value for --owner}"
-      shift 2
-      ;;
-    --factory)
-      STAKING_FACTORY="${2:?missing value for --factory}"
       shift 2
       ;;
     --duolaunch-factory)
@@ -193,7 +186,7 @@ done
 if [[ -n "$ACTION_ARG" || -n "${STAKING_ACTION:-}" ]]; then
   export STAKING_ACTION="$ACTION"
 fi
-export STAKING2 DUO2 LP_TOKEN2 STAKING_OWNER2 STAKING_FACTORY
+export STAKING2 DUO2 LP_TOKEN2 STAKING_OWNER2
 export DUOLAUNCH_FACTORY WGAS
 export STAKING_REWARD_AMOUNT STAKING_REWARD_AMOUNT_RAW
 export STAKING_REWARD_BLOCKS STAKING_REWARD_DAYS BLOCK_TIME_SECONDS

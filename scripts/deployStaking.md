@@ -73,9 +73,6 @@ npm run anvil:manage:staking -- add --amount 1000000 --blocks 2592000
 # Recover after rewardEndBlock
 npm run anvil:manage:staking -- recover --max --to 0x...
 
-# Factory pool creation
-npm run anvil:manage:staking -- create-pool --duo 0x... --lp 0x... --owner 0x...
-
 # Public networks use the matching prefix
 DUO_TESTNET_DUO=0x... DUO_TESTNET_LP_TOKEN=0x... \
   npm run testnet:manage:staking -- status
@@ -84,6 +81,36 @@ npm run mainnet:manage:staking -- status
 
 The first quarter uses `fundAndStartRewards`; later quarters use `addRewards`.
 Amounts are human-readable DUO by default.
+
+## Multiple pools / optional factory
+
+EVM `DuoSwapStaking` is **single-pool**: one staking contract serves one LP
+token. The optional `DuoSwapStakingFactory` does not turn one contract into a
+multi-pool contract; it deploys a separate single-pool staking contract for
+each additional LP.
+
+Deploy the factory with the existing commands:
+
+```sh
+npm run anvil:deploy:staking-factory
+npm run testnet:deploy:staking-factory
+npm run mainnet:deploy:staking-factory
+```
+
+This records `STAKING_FACTORY` in `deployed.<network>.json`. The factory owner
+defaults to the deployer; override it with
+`DUO_TESTNET_STAKING_FACTORY_OWNER` or `DUO_MAINNET_STAKING_FACTORY_OWNER`.
+For each extra pool, the factory owner calls:
+
+```solidity
+createPool(lpToken, rewardToken, stakingOwner)
+// or
+createPoolWithRewards(lpToken, rewardToken, stakingOwner, rewardAmount, rewardBlocks)
+```
+
+Each call returns a new `DuoSwapStaking` address. That address is managed with
+`--staking <address>` (or its own deployment record). `manage:staking` only
+manages an existing staking contract; it does not create factory pools.
 
 ## Anvil
 
