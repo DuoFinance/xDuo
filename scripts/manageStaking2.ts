@@ -73,6 +73,7 @@ const STAKING_ABI = [
   "function totalStaked() view returns (uint256)",
   "function totalAccruedRewards() view returns (uint256)",
   "function totalPaidOut() view returns (uint256)",
+  "function totalPendingRewards() view returns (uint256)",
   "function pendingRewards(address) view returns (uint256)",
   "function pendingReward(address) view returns (uint256)",
   "function userInfo(address) view returns (uint256 amount, uint256 rewardDebt)",
@@ -247,6 +248,7 @@ type StakingState = {
   totalStaked: bigint;
   totalAccruedRewards: bigint;
   totalPaidOut: bigint;
+  totalPendingRewards: bigint;
   rewardBalance: bigint;
   obligation: bigint;
   recoverable: bigint;
@@ -269,6 +271,7 @@ async function readStakingState(
     totalStaked,
     totalAccruedRewards,
     totalPaidOut,
+    totalPendingRewards,
   ] = await Promise.all([
     staking.owner(),
     staking.lpToken(),
@@ -281,6 +284,7 @@ async function readStakingState(
     staking.totalStaked(),
     staking.totalAccruedRewards(),
     staking.totalPaidOut(),
+    staking.totalPendingRewards(),
   ]);
 
   const block = await ethers.provider.getBlockNumber();
@@ -297,7 +301,9 @@ async function readStakingState(
     totalAccruedRewards,
     blockNumber,
   );
-  const obligation = accrued > totalPaidOut ? accrued - totalPaidOut : 0n;
+  const obligation = totalStaked === 0n
+    ? totalPendingRewards
+    : accrued > totalPaidOut ? accrued - totalPaidOut : 0n;
   const recoverable =
     rewardBalance > obligation ? rewardBalance - obligation : 0n;
 
@@ -313,6 +319,7 @@ async function readStakingState(
     totalStaked,
     totalAccruedRewards,
     totalPaidOut,
+    totalPendingRewards,
     rewardBalance,
     obligation,
     recoverable,

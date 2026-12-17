@@ -38,12 +38,17 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
     /// deposit/withdraw/claim. Never silently lost.
     mapping(address => uint256) public pendingRewards;
 
-    /// @dev Total rewards ever accrued into `accRewardPerShare` (gross user
-    /// obligation), i.e. rewards earned by stakers over time.
+    /// @dev Net rewards accrued into `accRewardPerShare` (gross user obligation
+    ///      minus forfeited rewards released by `emergencyWithdraw`).
     uint256 public totalAccruedRewards;
 
     /// @dev Total rewards actually transferred to users so far.
     uint256 public totalPaidOut;
+
+    /// @dev Sum of `pendingRewards` backlog that still belongs to users.
+    ///      Used when `totalStaked == 0` so rounding dust and forfeited rewards
+    ///      become recoverable without touching any user obligation.
+    uint256 public totalPendingRewards;
 
     event Deposit(address indexed user, uint256 amount);
     event Withdraw(address indexed user, uint256 amount);
@@ -256,9 +261,20 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
         uint256 amount = u.amount;
         require(amount > 0, "STAKING: NO_STAKE");
 
+        // Checkpoint first so the forfeited pending reward is known, then
+        // release that part of the obligation. Otherwise the forfeited amount
+        // remains counted as owed forever and recoverEndedRewards cannot
+        // recover it.
+        _updatePool();
+        uint256 accumulated = (amount * accRewardPerShare) / 1e12;
+        uint256 forfeited = accumulated - u.rewardDebt;
+
         u.amount = 0;
         u.rewardDebt = 0;
         totalStaked -= amount;
+        if (forfeited > 0) {
+            totalAccruedRewards -= forfeited;
+        }
 
         lpToken.safeTransfer(msg.sender, amount);
         emit EmergencyWithdraw(msg.sender, amount);
@@ -286,7 +302,12 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
         _updatePool();
 
         uint256 balance = rewardToken.balanceOf(address(this));
-        uint256 obligation = totalAccruedRewards - totalPaidOut;
+        // Once no stake remains, every user's unpaid entitlement is exactly
+        // the pendingRewards backlog. Using the gross accrual in that state
+        // would permanently trap integer-division dust in the contract.
+        uint256 obligation = totalStaked == 0
+            ? totalPendingRewards
+            : totalAccruedRewards - totalPaidOut;
         uint256 recoverable = balance > obligation
             ? balance - obligation
             : 0;
@@ -341,7 +362,8 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
     /// Any shortfall is carried forward in `pendingRewards[to]` instead of
     /// rolling back `rewardDebt` (which underflowed on a full withdrawal).
     function _payRewards(address to, uint256 pending) internal returns (uint256) {
-        uint256 totalOwed = pending + pendingRewards[to];
+        uint256 oldPending = pendingRewards[to];
+        uint256 totalOwed = pending + oldPending;
         if (totalOwed == 0) {
             return 0;
         }
@@ -349,11 +371,9 @@ contract DuoSwapStaking is Ownable, ReentrancyGuard {
         uint256 sent = _safeRewardTransfer(to, totalOwed);
         totalPaidOut += sent;
 
-        if (sent < totalOwed) {
-            pendingRewards[to] = totalOwed - sent;
-        } else {
-            pendingRewards[to] = 0;
-        }
+        uint256 newPending = sent < totalOwed ? totalOwed - sent : 0;
+        pendingRewards[to] = newPending;
+        totalPendingRewards = totalPendingRewards + newPending - oldPending;
 
         return sent;
     }

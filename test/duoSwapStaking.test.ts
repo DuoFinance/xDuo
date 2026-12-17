@@ -347,5 +347,102 @@ describe("DuoSwapStaking — static functions", function () {
       );
       expect(await staking.totalAccruedRewards()).to.equal(0n);
     });
+
+    it("releases forfeited pending rewards on emergencyWithdraw for owner recovery", async function () {
+      const amount = ethers.parseEther("1000");
+      const stakingAddress = await staking.getAddress();
+      await initRewards(stakingAddress, amount);
+      await staking.startRewards(10n);
+      await fundUserLp(ethers.parseEther("100"));
+      await staking.connect(user).deposit(ethers.parseEther("100"));
+      await mineUntilAfter(await staking.rewardEndBlock());
+
+      await expect(staking.connect(user).emergencyWithdraw())
+        .to.emit(staking, "EmergencyWithdraw")
+        .withArgs(user.address, ethers.parseEther("100"));
+
+      expect(await staking.totalStaked()).to.equal(0n);
+      expect(await staking.totalAccruedRewards()).to.equal(0n);
+      expect(await staking.totalPendingRewards()).to.equal(0n);
+      expect(await rewardToken.balanceOf(user.address)).to.equal(0n);
+
+      const before = await rewardToken.balanceOf(owner.address);
+      const balance = await rewardToken.balanceOf(stakingAddress);
+      expect(balance).to.equal(amount);
+      await staking.recoverEndedRewards(owner.address, balance);
+
+      expect(await rewardToken.balanceOf(owner.address)).to.equal(
+        before + amount
+      );
+      expect(await rewardToken.balanceOf(stakingAddress)).to.equal(0n);
+    });
+
+    it("keeps pendingRewards backlog claimable after emergencyWithdraw", async function () {
+      const drainable = await new DrainableToken__factory(owner).deploy(
+        ethers.parseEther("1000000")
+      );
+      await drainable.waitForDeployment();
+      const drainableAddress = await drainable.getAddress();
+
+      const staking2 = await new DuoSwapStaking__factory(owner).deploy(
+        await lpToken.getAddress(),
+        drainableAddress,
+        owner.address
+      );
+      await staking2.waitForDeployment();
+      const stakingAddress = await staking2.getAddress();
+
+      await drainable.transfer(stakingAddress, ethers.parseEther("1000"));
+      await staking2.startRewards(10n);
+      await fundUserLp(ethers.parseEther("100"), stakingAddress);
+      await staking2.connect(user).deposit(ethers.parseEther("100"));
+      await mineUntilAfter(await staking2.rewardEndBlock());
+
+      const pending = await staking2.pendingReward(user.address);
+      const balance = await drainable.balanceOf(stakingAddress);
+      await drainable.drain(stakingAddress, balance - 1n);
+      await staking2.connect(user).claim();
+      const backlog = await staking2.pendingRewards(user.address);
+      expect(backlog).to.equal(pending - 1n);
+
+      await staking2.connect(user).emergencyWithdraw();
+      expect(await staking2.totalStaked()).to.equal(0n);
+      expect(await staking2.totalPendingRewards()).to.equal(backlog);
+
+      // The owner cannot recover the user's carried backlog while staked == 0.
+      await expect(
+        staking2.recoverEndedRewards(owner.address, backlog)
+      ).to.be.revertedWith("STAKING: EXCEEDS_RECOVERABLE");
+
+      await drainable.transfer(stakingAddress, backlog);
+      const before = await drainable.balanceOf(user.address);
+      await staking2.connect(user).claim();
+      expect(await drainable.balanceOf(user.address)).to.equal(before + backlog);
+      expect(await staking2.totalPendingRewards()).to.equal(0n);
+    });
+
+    it("makes integer-division dust recoverable once all stakers exit", async function () {
+      const amount = ethers.parseEther("1000");
+      const stakingAddress = await staking.getAddress();
+      await initRewards(stakingAddress, amount);
+      await staking.startRewards(7n);
+      await fundUserLp(ethers.parseEther("3"));
+      await staking.connect(user).deposit(ethers.parseEther("3"));
+      await mineUntilAfter(await staking.rewardEndBlock());
+
+      await staking.connect(user).withdraw(ethers.parseEther("3"));
+      expect(await staking.totalStaked()).to.equal(0n);
+
+      const remaining = await rewardToken.balanceOf(stakingAddress);
+      expect(remaining).to.be.gt(0n);
+      expect(await staking.totalPendingRewards()).to.equal(0n);
+
+      const before = await rewardToken.balanceOf(owner.address);
+      await staking.recoverEndedRewards(owner.address, remaining);
+      expect(await rewardToken.balanceOf(owner.address)).to.equal(
+        before + remaining
+      );
+      expect(await rewardToken.balanceOf(stakingAddress)).to.equal(0n);
+    });
   });
 });
