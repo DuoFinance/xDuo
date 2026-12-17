@@ -5,6 +5,7 @@
   "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "build": "hardhat compile",
+    "typecheck": "tsc --noEmit",
     "test": "hardhat test && forge test",
     "test:hardhat": "hardhat test",
     "test:forge": "forge test -vvv",

@@ -68,7 +68,7 @@ async function main() {
   const token = created.args.token as string;
 
   const sale = await pump.getSale(token);
-  const remaining = sale.targetRaise - sale.GASRaised;
+  const remaining = BigInt(sale.targetRaise) - BigInt(sale.GASRaised);
   const gradTx = await pump.buy(token, 0n, { value: remaining + ethers.parseEther("0.01") });
   await gradTx.wait();
 

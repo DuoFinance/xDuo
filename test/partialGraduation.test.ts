@@ -33,7 +33,7 @@ describe("Partial Graduation — staged buys before target", function () {
     const log = rc!.logs.find((l: any) => {
       try { const p = iface.parseLog(l); return p?.name === "SaleCreated"; } catch { return false; }
     });
-    tokenAddr = (iface.parseLog(log!).args.token) as string;
+    tokenAddr = (iface.parseLog(log!)!.args.token) as string;
   });
 
   it("not graduated at 25% of target", async function () {

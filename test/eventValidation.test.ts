@@ -65,7 +65,7 @@ describe("Event Validation", function () {
       const log = rc!.logs.find((l: any) => {
         try { const p = iface.parseLog(l); return p?.name === "SaleCreated"; } catch { return false; }
       });
-      tokenAddr = (iface.parseLog(log!).args.token) as string;
+      tokenAddr = (iface.parseLog(log!)!.args.token) as string;
       token = TokenTemplate__factory.connect(tokenAddr, owner);
     });
 
@@ -98,7 +98,7 @@ describe("Event Validation", function () {
       const log = rc!.logs.find((l: any) => {
         try { const p = iface.parseLog(l); return p?.name === "SaleCreated"; } catch { return false; }
       });
-      tokenAddr = (iface.parseLog(log!).args.token) as string;
+      tokenAddr = (iface.parseLog(log!)!.args.token) as string;
       token = TokenTemplate__factory.connect(tokenAddr, owner);
       await duoLaunch.connect(user).buy(tokenAddr, 0, { value: ethers.parseEther("10") });
     });
@@ -135,7 +135,7 @@ describe("Event Validation", function () {
       const log = rc!.logs.find((l: any) => {
         try { const p = iface.parseLog(l); return p?.name === "SaleCreated"; } catch { return false; }
       });
-      tokenAddr = (iface.parseLog(log!).args.token) as string;
+      tokenAddr = (iface.parseLog(log!)!.args.token) as string;
     });
 
     it("emits correct event structure on graduation", async function () {
@@ -168,7 +168,7 @@ describe("Event Validation", function () {
       const log0 = rc0!.logs.find((l: any) => {
         try { const p = iface.parseLog(l); return p?.name === "SaleCreated"; } catch { return false; }
       });
-      const tAddr = (iface.parseLog(log0!).args.token) as string;
+      const tAddr = (iface.parseLog(log0!)!.args.token) as string;
 
       const tx = await duoLaunch.connect(user).buy(tAddr, 0, { value: target });
       const rc = await tx.wait();

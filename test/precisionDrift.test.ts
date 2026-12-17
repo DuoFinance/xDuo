@@ -1,7 +1,7 @@
 import { expect } from "chai";
 import { ethers } from "hardhat";
 import type { DuoLaunch } from "../typechain-types";
-import { DuoLaunch__factory, DuoLaunchFactory__factory, UniswapV2Factory__factory, UniswapV2Router02__factory } from "../typechain-types";
+import { DuoLaunch__factory, DuoLaunchFactory__factory, TokenTemplate__factory, UniswapV2Factory__factory, UniswapV2Router02__factory } from "../typechain-types";
 
 describe("Precision Drift — accumulated K divergence", function () {
   let owner: any, user: any;
@@ -31,7 +31,7 @@ describe("Precision Drift — accumulated K divergence", function () {
     const log = rc!.logs.find((l: any) => {
       try { const p = iface.parseLog(l); return p?.name === "SaleCreated"; } catch { return false; }
     });
-    tokenAddr = (iface.parseLog(log!).args.token) as string;
+    tokenAddr = (iface.parseLog(log!)!.args.token) as string;
   });
 
   it("K drift stays within 1 bps after 20 small buys", async function () {
@@ -57,11 +57,8 @@ describe("Precision Drift — accumulated K divergence", function () {
     const log = rc!.logs.find((l: any) => {
       try { const p = iface.parseLog(l); return p?.name === "SaleCreated"; } catch { return false; }
     });
-    const tAddr = (iface.parseLog(log!).args.token) as string;
-    const token2 = await ethers.getContractAt([
-      "function balanceOf(address) view returns (uint256)",
-      "function approve(address,uint256) returns (bool)",
-    ], tAddr);
+    const tAddr = (iface.parseLog(log!)!.args.token) as string;
+    const token2 = TokenTemplate__factory.connect(tAddr, user);
 
     const s0 = await duoLaunch.getSale(tAddr);
     const K0 = (s0.virtualGAS + s0.GASRaised) * (s0.virtualToken - s0.tokensSold);
@@ -71,7 +68,7 @@ describe("Precision Drift — accumulated K divergence", function () {
     }
     const bal = await token2.balanceOf(user.address);
     const sellAmt = bal / 20n;
-    await token2.connect(user).approve(await duoLaunch.getAddress(), bal);
+    await token2.approve(await duoLaunch.getAddress(), bal);
     for (let i = 0; i < 10; i++) {
       await duoLaunch.connect(user).sell(tAddr, sellAmt, 0);
     }

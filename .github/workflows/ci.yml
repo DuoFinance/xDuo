@@ -30,6 +30,9 @@ jobs:
       - name: Compile contracts
         run: npm run build
 
+      - name: TypeScript Check
+        run: npm run typecheck
+
       - name: Run Hardhat tests
         run: npx hardhat test
 
