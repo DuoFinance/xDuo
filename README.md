@@ -51,7 +51,8 @@ Price: `GASReserve / tokenReserve` (`getCurrentPrice`, scaled by 1e18).
 
 - `buy(token, minTokensOut) payable` — 0.03% protocol fee on GAS in goes to the Uniswap factory's `feeTo`
   (no fee when `feeTo == address(0)`). Buys are capped at `maxTokens = T·p/D`; overpayment is refunded
-  (refund failure is non-blocking) and hitting the cap triggers graduation.
+  (a failed refund reverts that buyer's transaction with `REFUND_FAILED`, but does not block other buyers)
+  and hitting the cap triggers graduation.
 - `sell(token, tokensIn, minGASOut)` — same 0.03% fee taken from GAS out; `GASOut ≤ GASRaised`
   (`INSUFFICIENT_GAS`); direct GAS transfers revert (`USE_BUY_FUNCTION`, use `buy`).
 - Quotes: `getTokensForGAS` / `getGASForTokens` mirror on-chain math including the graduation cap and fee.
@@ -116,12 +117,12 @@ NEOX_MAINNET_TX_TYPE=auto
 ```bash
 npm install
 npm run build            # hardhat compile
-npm run test:hardhat     # 167 unit/integration tests
+npm run test:hardhat     # Hardhat unit/integration tests
 npm run test:forge       # forge tests (testsol/)
 npm run test             # both
 npm run test:live        # anvil live tests (scripts/liveTest/runAll.sh)
-npm run deploy:testnet   # Factory + Router + DuoLaunch → neoxTestnet
-npm run deploy:mainnet   # Factory + Router + DuoLaunch → neoxMainnet
+npm run testnet:deploy   # Factory + Router + DuoLaunch → neoxTestnet
+npm run mainnet:deploy   # Factory + Router + DuoLaunch → neoxMainnet
 ```
 
 Deployment scripts keep address files separate by network:
