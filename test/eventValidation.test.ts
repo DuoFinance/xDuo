@@ -19,7 +19,12 @@ describe("Event Validation", function () {
     const wethC = await WETH9.deploy();
     await wethC.waitForDeployment();
     weth = await wethC.getAddress();
-    factory = await new DuoLaunchFactory__factory(owner).deploy(owner.address);
+    const canonicalFactory = await new UniswapV2Factory__factory(owner).deploy(owner.address);
+    await canonicalFactory.waitForDeployment();
+    factory = await new DuoLaunchFactory__factory(owner).deploy(
+      owner.address,
+      await canonicalFactory.getAddress()
+    );
     await factory.waitForDeployment();
     duoLaunch = await new DuoLaunch__factory(owner).deploy(await factory.getAddress(), weth);
     await (factory as any).setDuoLaunch(await duoLaunch.getAddress());

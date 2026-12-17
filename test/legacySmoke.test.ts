@@ -216,7 +216,12 @@ describe("Uni2 legacy NeoX smoke", function () {
     const weth = await WETH.deploy();
     await weth.waitForDeployment();
 
-    const factory: UniswapV2Factory = await new DuoLaunchFactory__factory(owner).deploy(owner.address);
+    const canonicalFactory: UniswapV2Factory = await new UniswapV2Factory__factory(owner).deploy(owner.address);
+    await canonicalFactory.waitForDeployment();
+    const factory: UniswapV2Factory = await new DuoLaunchFactory__factory(owner).deploy(
+      owner.address,
+      await canonicalFactory.getAddress()
+    );
     await factory.waitForDeployment();
 
     const router: UniswapV2Router02 = await new UniswapV2Router02__factory(owner).deploy(

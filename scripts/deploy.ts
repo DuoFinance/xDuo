@@ -144,6 +144,7 @@ async function main() {
   );
   const duoLaunchFactory = await DuoLaunchFactory.deploy(
     deployer.address,
+    factoryAddress,
     factoryOverrides,
   );
   await duoLaunchFactory.waitForDeployment();
@@ -187,16 +188,15 @@ async function main() {
   console.log("DuoLaunch:", DuoLaunchAddress);
   console.log("tx:", LaunchRes.deploymentTransaction()?.hash ?? "unknown");
 
-  // Wire the one-time DuoLaunch address and point feeTo at the canonical
-  // factory. After this, canonical governance controls launch fees directly:
-  // no mirroring step and no drift when canonical setFeeTo changes.
+  // Wire the one-time DuoLaunch address. DuoLaunchFactory was constructed
+  // against the canonical swap factory, so both canonical and launch pairs
+  // follow canonical `feeTo` directly with no mirroring step or drift.
   const wireOverrides = await buildTxOverrides(
     ethers.provider,
     chain,
     150_000n,
   );
   await duoLaunchFactory.setDuoLaunch(DuoLaunchAddress, wireOverrides);
-  await duoLaunchFactory.setCanonicalFactory(factoryAddress, wireOverrides);
   console.log("DuoLaunchFactory.duoLaunch:", await duoLaunchFactory.duoLaunch());
   console.log(
     "DuoLaunchFactory.canonicalFactory:",

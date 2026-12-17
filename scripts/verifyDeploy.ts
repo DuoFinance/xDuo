@@ -177,6 +177,7 @@ async function main() {
       if (record.DUOLAUNCH_FACTORY && HASH.test(record.DUOLAUNCH_FACTORY)) {
         const launchFactory = new ethers.Contract(record.DUOLAUNCH_FACTORY, [
           "function duoLaunch() view returns (address)",
+          "function canonicalFactory() view returns (address)",
         ], ethers.provider);
         try {
           const wired = await launchFactory.duoLaunch();
@@ -191,6 +192,22 @@ async function main() {
           failures.push(
             `DuoLaunchFactory.duoLaunch() read failed: ${e instanceof Error ? e.message : e}`,
           );
+        }
+        if (HASH.test(record.FACTORY ?? "")) {
+          try {
+            const canonical = await launchFactory.canonicalFactory();
+            if (lower(canonical) !== lower(record.FACTORY)) {
+              failures.push(
+                `DuoLaunchFactory.canonicalFactory() = ${canonical}, record FACTORY = ${record.FACTORY}`,
+              );
+            } else {
+              log("[verifyDeploy] DuoLaunchFactory.canonicalFactory() OK");
+            }
+          } catch (e) {
+            failures.push(
+              `DuoLaunchFactory.canonicalFactory() read failed: ${e instanceof Error ? e.message : e}`,
+            );
+          }
         }
       }
 

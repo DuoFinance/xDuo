@@ -49,6 +49,7 @@ describe("DuoLaunchFactory — migration pair isolation", function () {
 
     launchFactory = await new DuoLaunchFactory__factory(owner).deploy(
       owner.address,
+      await canonicalFactory.getAddress(),
     );
     await launchFactory.waitForDeployment();
 
@@ -168,9 +169,11 @@ describe("DuoLaunchFactory — migration pair isolation", function () {
       launchFactory.setDuoLaunch(user.address),
     ).to.be.revertedWith("UniswapV2: ALREADY_SET");
 
-    // A DuoLaunch wired to an unwired factory cannot open a sale.
+    // A DuoLaunch wired to a factory without its one-time DuoLaunch address
+    // cannot open a sale.
     const unwired = await new DuoLaunchFactory__factory(owner).deploy(
       owner.address,
+      await canonicalFactory.getAddress(),
     );
     await unwired.waitForDeployment();
     const strandedLaunch = await new DuoLaunch__factory(owner).deploy(
@@ -190,7 +193,7 @@ describe("DuoLaunchFactory — migration pair isolation", function () {
         "",
         "",
       ),
-    ).to.be.reverted;
+    ).to.be.revertedWith("FACTORY_NOT_WIRED");
   });
 
   it("ignores a pre-seeded canonical-factory pair", async function () {
@@ -300,38 +303,138 @@ describe("DuoLaunchFactory — migration pair isolation", function () {
     expect(amounts[1]).to.be.gt(0n);
   });
 
-  it("delegates feeTo to the canonical factory once wired", async function () {
+  it("delegates feeTo to the canonical factory from construction", async function () {
     const canonicalAddr = await canonicalFactory.getAddress();
 
-    await expect(
-      launchFactory.connect(attacker).setCanonicalFactory(canonicalAddr),
-    ).to.be.revertedWith("UniswapV2: FORBIDDEN");
-
-    await launchFactory.setCanonicalFactory(canonicalAddr);
     expect(await launchFactory.canonicalFactory()).to.equal(canonicalAddr);
     expect(await launchFactory.feeTo()).to.equal(
       await canonicalFactory.feeTo(),
     );
 
-    // Canonical governance is now the single control point: changing feeTo on
+    // Canonical governance is the single control point: changing feeTo on
     // the canonical factory immediately changes it here.
     await canonicalFactory.setFeeTo(user.address);
     expect(await launchFactory.feeTo()).to.equal(user.address);
     await canonicalFactory.setFeeTo(attacker.address);
     expect(await launchFactory.feeTo()).to.equal(attacker.address);
 
-    // One-time wiring; the local fallback setter is disabled afterwards.
-    await expect(
-      launchFactory.setCanonicalFactory(canonicalAddr),
-    ).to.be.revertedWith("UniswapV2: ALREADY_SET");
+    // Direct feeTo mutation on the launch factory is disabled.
     await expect(launchFactory.setFeeTo(user.address)).to.be.revertedWith(
       "UniswapV2: CANONICAL_FEE_TO",
     );
+    await expect(
+      launchFactory.connect(attacker).setFeeTo(user.address),
+    ).to.be.revertedWith("UniswapV2: FORBIDDEN");
   });
 
-  it("rejects a zero canonical factory", async function () {
+  it("rejects zero constructor wiring", async function () {
+    const canonicalAddr = await canonicalFactory.getAddress();
     await expect(
-      launchFactory.setCanonicalFactory(ethers.ZeroAddress),
+      new DuoLaunchFactory__factory(owner).deploy(
+        owner.address,
+        ethers.ZeroAddress,
+      ),
     ).to.be.revertedWith("UniswapV2: ZERO_ADDRESS");
+    await expect(
+      new DuoLaunchFactory__factory(owner).deploy(
+        ethers.ZeroAddress,
+        canonicalAddr,
+      ),
+    ).to.be.revertedWith("UniswapV2: ZERO_ADDRESS");
+  });
+
+  it("sends protocol fees to canonical feeTo for canonical and launch pairs", async function () {
+    const wethAddr = await weth.getAddress();
+    const feeRecipient = user.address;
+
+    async function swapExactIn(
+      pair: ReturnType<typeof UniswapV2Pair__factory.connect>,
+      tokenIn: string,
+      amountIn: bigint,
+      to: string,
+    ) {
+      const [r0, r1] = await pair.getReserves();
+      const token0 = (await pair.token0()).toLowerCase();
+      const amountInWithFee = amountIn * 997n;
+      const reserveIn = token0 === tokenIn.toLowerCase() ? r0 : r1;
+      const reserveOut = token0 === tokenIn.toLowerCase() ? r1 : r0;
+      const amountOut =
+        (amountInWithFee * reserveOut) / (reserveIn * 1000n + amountInWithFee);
+      const isToken0 = token0 === tokenIn.toLowerCase();
+      await pair.swap(
+        isToken0 ? 0n : amountOut,
+        isToken0 ? amountOut : 0n,
+        to,
+        "0x",
+      );
+    }
+
+    async function seedAndTriggerProtocolFee(
+      pair: ReturnType<typeof UniswapV2Pair__factory.connect>,
+      tokenContract: ReturnType<typeof TokenTemplate__factory.connect>,
+      tokenAddress: string,
+    ) {
+      const mintToken = ethers.parseEther("10");
+      const mintWeth = ethers.parseEther("10");
+
+      // First liquidity event after enabling feeTo initializes kLast.
+      await tokenContract.transfer(await pair.getAddress(), mintToken);
+      await weth.deposit({ value: mintWeth });
+      await weth.transfer(await pair.getAddress(), mintWeth);
+      await pair.mint(owner.address);
+
+      // Grow k via swap.
+      await tokenContract.transfer(await pair.getAddress(), mintToken);
+      await swapExactIn(pair, tokenAddress, mintToken, owner.address);
+
+      // Next liquidity event mints protocol LP to feeTo.
+      await tokenContract.transfer(await pair.getAddress(), mintToken);
+      await weth.deposit({ value: mintWeth });
+      await weth.transfer(await pair.getAddress(), mintWeth);
+      await pair.mint(owner.address);
+    }
+
+    // Canonical swapFactory pair path.
+    const canonicalToken = await new TokenTemplate__factory(owner).deploy(
+      "Canonical Token",
+      "CAN",
+      ethers.parseEther("1000000"),
+      owner.address,
+    );
+    await canonicalToken.waitForDeployment();
+    const canonicalTokenAddr = await canonicalToken.getAddress();
+    await canonicalFactory.createPair(canonicalTokenAddr, wethAddr);
+    const canonicalPairAddr = await canonicalFactory.getPair(
+      canonicalTokenAddr,
+      wethAddr,
+    );
+    const canonicalPair = UniswapV2Pair__factory.connect(
+      canonicalPairAddr,
+      owner,
+    );
+    const initialLiquidity = ethers.parseEther("100");
+    await canonicalToken.transfer(canonicalPairAddr, initialLiquidity);
+    await weth.deposit({ value: initialLiquidity });
+    await weth.transfer(canonicalPairAddr, initialLiquidity);
+    await canonicalPair.mint(owner.address);
+
+    // Enable canonical feeTo; launch factory must follow immediately.
+    await canonicalFactory.setFeeTo(feeRecipient);
+    expect(await launchFactory.feeTo()).to.equal(feeRecipient);
+    await seedAndTriggerProtocolFee(
+      canonicalPair,
+      canonicalToken,
+      canonicalTokenAddr,
+    );
+    expect(await canonicalPair.balanceOf(feeRecipient)).to.be.gt(0n);
+
+    // DuoLaunchFactory pair path (graded while feeTo is off, then enabled).
+    await canonicalFactory.setFeeTo(ethers.ZeroAddress);
+    const launchPairAddr = await graduate(owner);
+    const launchPair = UniswapV2Pair__factory.connect(launchPairAddr, owner);
+    await canonicalFactory.setFeeTo(feeRecipient);
+    expect(await launchFactory.feeTo()).to.equal(feeRecipient);
+    await seedAndTriggerProtocolFee(launchPair, token, tokenAddr);
+    expect(await launchPair.balanceOf(feeRecipient)).to.be.gt(0n);
   });
 });

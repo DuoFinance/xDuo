@@ -10,11 +10,10 @@ import '../UniswapV2Pair.sol';
 ///         identical to the canonical factory, so the canonical Router02 can
 ///         be deployed against this factory without code changes.
 contract DuoLaunchFactory is IUniswapV2Factory {
-    address private _feeTo;
     address public feeToSetter;
     address public duoLaunch;
-    /// @notice Canonical factory whose `feeTo` is the single source of truth
-    ///         once wired during deployment.
+    /// @notice Canonical swap factory whose `feeTo` is the single source of
+    ///         truth for both canonical pairs and launch pairs.
     address public canonicalFactory;
 
     mapping(address => mapping(address => address)) public getPair;
@@ -22,8 +21,11 @@ contract DuoLaunchFactory is IUniswapV2Factory {
 
     event PairCreated(address indexed token0, address indexed token1, address pair, uint);
 
-    constructor(address _feeToSetter) public {
+    constructor(address _feeToSetter, address _canonicalFactory) public {
+        require(_feeToSetter != address(0), 'UniswapV2: ZERO_ADDRESS');
+        require(_canonicalFactory != address(0), 'UniswapV2: ZERO_ADDRESS');
         feeToSetter = _feeToSetter;
+        canonicalFactory = _canonicalFactory;
     }
 
     function allPairsLength() external view returns (uint) {
@@ -56,32 +58,19 @@ contract DuoLaunchFactory is IUniswapV2Factory {
         emit PairCreated(token0, token1, pair, allPairs.length);
     }
 
-    /// @notice One-time wiring of the canonical factory. After this, protocol
-    ///         fees follow the canonical factory's `feeTo` automatically, so
-    ///         `canonicalFactory.setFeeTo(...)` takes effect here with no
-    ///         second transaction or mirroring step.
-    function setCanonicalFactory(address _canonicalFactory) external {
-        require(msg.sender == feeToSetter, 'UniswapV2: FORBIDDEN');
-        require(canonicalFactory == address(0), 'UniswapV2: ALREADY_SET');
-        require(_canonicalFactory != address(0), 'UniswapV2: ZERO_ADDRESS');
-        canonicalFactory = _canonicalFactory;
-    }
-
-    /// @notice Protocol fee recipient. Delegates to the canonical factory once
-    ///         wired; before wiring it returns the local fallback set through
-    ///         `setFeeTo` (kept for legacy deployments/tests).
+    /// @notice Protocol fee recipient. Always delegates to the canonical
+    ///         swap factory so canonical pairs and DuoLaunch pairs share one
+    ///         feeTo source of truth with no fallback divergence.
     function feeTo() external view returns (address) {
-        address canonical = canonicalFactory;
-        if (canonical != address(0)) {
-            return IUniswapV2Factory(canonical).feeTo();
-        }
-        return _feeTo;
+        return IUniswapV2Factory(canonicalFactory).feeTo();
     }
 
-    function setFeeTo(address __feeTo) external {
+    /// @notice Kept for IUniswapV2Factory compatibility. Mutating feeTo on
+    ///         this factory is intentionally disabled: governance must call
+    ///         `canonicalFactory.setFeeTo(...)` instead.
+    function setFeeTo(address) external {
         require(msg.sender == feeToSetter, 'UniswapV2: FORBIDDEN');
-        require(canonicalFactory == address(0), 'UniswapV2: CANONICAL_FEE_TO');
-        _feeTo = __feeTo;
+        revert('UniswapV2: CANONICAL_FEE_TO');
     }
 
     function setFeeToSetter(address _feeToSetter) external {

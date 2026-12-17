@@ -4,6 +4,7 @@ import {
   DuoLaunch__factory,
   DuoLaunchFactory__factory,
   RefundRejector__factory,
+  UniswapV2Factory__factory,
 } from "../typechain-types";
 
 /**
@@ -29,8 +30,13 @@ describe("DuoLaunch refund callback", function () {
     const weth = await WETH.deploy();
     await weth.waitForDeployment();
 
+    const canonicalFactory = await new UniswapV2Factory__factory(owner).deploy(
+      owner.address,
+    );
+    await canonicalFactory.waitForDeployment();
     const factory = await new DuoLaunchFactory__factory(owner).deploy(
       owner.address,
+      await canonicalFactory.getAddress(),
     );
     await factory.waitForDeployment();
 

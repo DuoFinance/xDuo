@@ -127,26 +127,40 @@ async function main() {
           "function duoLaunch() view returns (address)",
           "function feeTo() view returns (address)",
           "function feeToSetter() view returns (address)",
+          "function canonicalFactory() view returns (address)",
           "function allPairsLength() view returns (uint256)",
         ],
         launchAddr,
       );
-      const [duoLaunch, launchFeeTo, launchFeeToSetter, launchPairs] =
+      const [duoLaunch, launchFeeTo, launchFeeToSetter, launchPairs, launchCanonical] =
         await Promise.all([
           launchFactory.duoLaunch(),
           launchFactory.feeTo(),
           launchFactory.feeToSetter(),
           launchFactory.allPairsLength(),
+          launchFactory.canonicalFactory(),
         ]);
       console.log("   address     :", launchAddr);
       console.log("   duoLaunch   :", duoLaunch);
       console.log("   feeTo       :", launchFeeTo || "0x0 (disabled)");
       console.log("   feeToSetter :", launchFeeToSetter);
+      console.log("   canonical   :", launchCanonical);
       console.log("   pairs       :", launchPairs.toString());
       assert.strictEqual(
         duoLaunch.toLowerCase(),
         deployed.BONDING.toLowerCase(),
         "DuoLaunchFactory.duoLaunch must be the DuoLaunch contract",
+      );
+      assert.strictEqual(
+        launchCanonical.toLowerCase(),
+        deployed.FACTORY.toLowerCase(),
+        "DuoLaunchFactory.canonicalFactory must be the canonical swap factory",
+      );
+      const canonicalFeeTo = await factory.feeTo();
+      assert.strictEqual(
+        launchFeeTo.toLowerCase(),
+        canonicalFeeTo.toLowerCase(),
+        "DuoLaunchFactory.feeTo must follow canonical swapFactory.feeTo",
       );
       if (launchFeeToSetter.toLowerCase() !== deployer.address.toLowerCase()) {
         console.log("   ⚠️ signer is not the DuoLaunchFactory feeToSetter");

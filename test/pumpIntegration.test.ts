@@ -39,7 +39,12 @@ describe("DuoLaunch × Uniswap V2 Router Integration", function () {
     weth = await WETH.deploy();
     await weth.waitForDeployment();
 
-    factory = await new DuoLaunchFactory__factory(owner).deploy(owner.address);
+    const canonicalFactory = await new UniswapV2Factory__factory(owner).deploy(owner.address);
+    await canonicalFactory.waitForDeployment();
+    factory = await new DuoLaunchFactory__factory(owner).deploy(
+      owner.address,
+      await canonicalFactory.getAddress()
+    );
     await factory.waitForDeployment();
 
     router = await new UniswapV2Router02__factory(owner).deploy(
@@ -395,8 +400,10 @@ describe("DuoLaunch × Uniswap V2 Router Integration", function () {
       const weth = await WETH.deploy();
       await weth.waitForDeployment();
 
+      const canonicalFactory = await new UniswapV2Factory__factory(owner).deploy(owner.address);
+      await canonicalFactory.waitForDeployment();
       const Factory = await ethers.getContractFactory("DuoLaunchFactory");
-      const factory = await Factory.deploy(owner.address);
+      const factory = await Factory.deploy(owner.address, await canonicalFactory.getAddress());
       await factory.waitForDeployment();
 
       const router = await new UniswapV2Router02__factory(owner).deploy(

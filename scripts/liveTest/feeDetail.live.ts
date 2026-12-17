@@ -326,18 +326,26 @@ async function main() {
     deployed.DUOLAUNCH_FACTORY,
   );
   const originalFeeTo = await launchFactory.feeTo();
-  const launchFeeToSetter = await launchFactory.feeToSetter();
   const canonicalForFee = await launchFactory.canonicalFactory();
-  const feeSetterIsCanonical = canonicalForFee !== ethers.ZeroAddress;
-  const setterContract = feeSetterIsCanonical ? factory : launchFactory;
-  const feeToSetter = feeSetterIsCanonical
-    ? await factory.feeToSetter()
-    : launchFeeToSetter;
+  assert.strictEqual(
+    canonicalForFee.toLowerCase(),
+    deployed.FACTORY.toLowerCase(),
+    "DuoLaunchFactory.canonicalFactory must equal the deployed canonical swap factory",
+  );
+  const canonicalFeeTo = await factory.feeTo();
+  assert.strictEqual(
+    originalFeeTo.toLowerCase(),
+    canonicalFeeTo.toLowerCase(),
+    "DuoLaunchFactory.feeTo must mirror canonical swapFactory.feeTo",
+  );
+  const setterContract = factory;
+  const feeToSetter = await factory.feeToSetter();
 
   console.log(`  launch factory : ${deployed.DUOLAUNCH_FACTORY}`);
+  console.log(`  canonical farm : ${canonicalForFee}`);
   console.log(`  original feeTo : ${originalFeeTo || "0x0 (disabled)"}`);
   console.log(`  feeToSetter    : ${feeToSetter}`);
-  console.log(`  source         : ${feeSetterIsCanonical ? "canonical factory" : "launch factory"}`);
+  console.log("  source         : canonical swap factory");
 
   if (feeToSetter.toLowerCase() !== deployer.address.toLowerCase()) {
     console.log("  (skipping — signer is not feeToSetter)");

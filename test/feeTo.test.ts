@@ -10,6 +10,7 @@ describe("feeTo: protocol fee on buy/sell", function () {
   let owner: any, user1: any, user2: any, feeRecipient: any;
   let duoLaunch: DuoLaunch;
   let factory: UniswapV2Factory;
+  let canonicalFactory: UniswapV2Factory;
   let token: TokenTemplate;
   let tokenAddr: string;
   let weth: any;
@@ -25,7 +26,12 @@ describe("feeTo: protocol fee on buy/sell", function () {
     weth = await WETH.deploy();
     await weth.waitForDeployment();
 
-    factory = await new DuoLaunchFactory__factory(owner).deploy(owner.address);
+    canonicalFactory = await new UniswapV2Factory__factory(owner).deploy(owner.address);
+    await canonicalFactory.waitForDeployment();
+    factory = await new DuoLaunchFactory__factory(owner).deploy(
+      owner.address,
+      await canonicalFactory.getAddress()
+    );
     await factory.waitForDeployment();
 
     const router = await new UniswapV2Router02__factory(owner).deploy(
@@ -50,12 +56,12 @@ describe("feeTo: protocol fee on buy/sell", function () {
     beforeEach(async function () {
       await deploy(8000);
       // Enable feeTo
-      await factory.connect(owner).setFeeTo(feeRecipient.address);
+      await canonicalFactory.connect(owner).setFeeTo(feeRecipient.address);
     });
 
     afterEach(async function () {
       // Disable feeTo so other tests aren't affected
-      await factory.connect(owner).setFeeTo(ethers.ZeroAddress);
+      await canonicalFactory.connect(owner).setFeeTo(ethers.ZeroAddress);
     });
 
     it("deducts 0.03% fee from buy and sends to feeTo", async function () {
@@ -116,7 +122,7 @@ describe("feeTo: protocol fee on buy/sell", function () {
 
     it("no fee when feeTo is zero address", async function () {
       // Turn off feeTo
-      await factory.connect(owner).setFeeTo(ethers.ZeroAddress);
+      await canonicalFactory.connect(owner).setFeeTo(ethers.ZeroAddress);
 
       const balanceBefore = await ethers.provider.getBalance(feeRecipient.address);
       const GASIn = ethers.parseEther("50");
@@ -131,13 +137,13 @@ describe("feeTo: protocol fee on buy/sell", function () {
   describe("sell fee", function () {
     beforeEach(async function () {
       await deploy(8000);
-      await factory.connect(owner).setFeeTo(feeRecipient.address);
+      await canonicalFactory.connect(owner).setFeeTo(feeRecipient.address);
       // Buy tokens first
       await duoLaunch.connect(user1).buy(tokenAddr, 0n, { value: ethers.parseEther("100") });
     });
 
     afterEach(async function () {
-      await factory.connect(owner).setFeeTo(ethers.ZeroAddress);
+      await canonicalFactory.connect(owner).setFeeTo(ethers.ZeroAddress);
     });
 
     it("deducts 0.03% fee from sell and sends to feeTo", async function () {
@@ -200,7 +206,7 @@ describe("feeTo: protocol fee on buy/sell", function () {
     });
 
     it("no fee on sell when feeTo is zero address", async function () {
-      await factory.connect(owner).setFeeTo(ethers.ZeroAddress);
+      await canonicalFactory.connect(owner).setFeeTo(ethers.ZeroAddress);
 
       const bal = await token.balanceOf(user1.address);
       await token.connect(user1).approve(await duoLaunch.getAddress(), bal);
@@ -216,11 +222,11 @@ describe("feeTo: protocol fee on buy/sell", function () {
   describe("quote helpers with feeTo enabled", function () {
     beforeEach(async function () {
       await deploy(8000);
-      await factory.connect(owner).setFeeTo(feeRecipient.address);
+      await canonicalFactory.connect(owner).setFeeTo(feeRecipient.address);
     });
 
     afterEach(async function () {
-      await factory.connect(owner).setFeeTo(ethers.ZeroAddress);
+      await canonicalFactory.connect(owner).setFeeTo(ethers.ZeroAddress);
     });
 
     it("getTokensForGAS accounts for fee", async function () {
@@ -259,11 +265,11 @@ describe("feeTo: protocol fee on buy/sell", function () {
   describe("fee accounting invariants", function () {
     beforeEach(async function () {
       await deploy(8000);
-      await factory.connect(owner).setFeeTo(feeRecipient.address);
+      await canonicalFactory.connect(owner).setFeeTo(feeRecipient.address);
     });
 
     afterEach(async function () {
-      await factory.connect(owner).setFeeTo(ethers.ZeroAddress);
+      await canonicalFactory.connect(owner).setFeeTo(ethers.ZeroAddress);
     });
 
     it("buy: pool increase + feeTo received = GASIn", async function () {
@@ -311,11 +317,11 @@ describe("feeTo: protocol fee on buy/sell", function () {
   describe("fee with graduation cap", function () {
     beforeEach(async function () {
       await deploy(8000, ethers.parseEther("100")); // Small target for easy graduation
-      await factory.connect(owner).setFeeTo(feeRecipient.address);
+      await canonicalFactory.connect(owner).setFeeTo(feeRecipient.address);
     });
 
     afterEach(async function () {
-      await factory.connect(owner).setFeeTo(ethers.ZeroAddress);
+      await canonicalFactory.connect(owner).setFeeTo(ethers.ZeroAddress);
     });
 
     it("fee is collected correctly when buy triggers graduation cap", async function () {

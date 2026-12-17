@@ -91,10 +91,17 @@ async function main() {
   const LaunchFactory = await ethers.getContractFactory(
     "contracts/uniFactory/DuoLaunchFactory.sol:DuoLaunchFactory",
   );
-  const launchFactory = await LaunchFactory.deploy(deployer.address);
+  const launchFactory = await LaunchFactory.deploy(deployer.address, factoryAddr);
   await launchFactory.waitForDeployment();
   const launchFactoryAddr = await launchFactory.getAddress();
   console.log("   DuoLaunchFactory:", launchFactoryAddr);
+  const launchCanonicalFactory = await launchFactory.canonicalFactory();
+  if (launchCanonicalFactory.toLowerCase() !== factoryAddr.toLowerCase()) {
+    throw new Error(
+      `DuoLaunchFactory.canonicalFactory() = ${launchCanonicalFactory}, expected ${factoryAddr}`,
+    );
+  }
+  console.log("   DuoLaunchFactory.canonicalFactory:", launchCanonicalFactory);
 
   // 5. Deploy the canonical Router02 against the restricted factory.
   console.log("5. Deploying DuoLaunchRouter...");
