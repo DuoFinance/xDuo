@@ -225,6 +225,7 @@ async function main() {
       WGAS: chain.wgasAddress,
     },
     hre.network.name,
+    { replace: true },
   );
   console.log("\nSaved deployed contract addresses:");
   console.log(JSON.stringify(saved, null, 2));

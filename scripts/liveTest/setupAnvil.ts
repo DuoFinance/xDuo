@@ -151,7 +151,7 @@ async function main() {
     DUOLAUNCH_ROUTER: launchRouterAddr,
     WGAS: wgasAddr,
   };
-  saveXContracts(frontendAddresses, hre.network.name);
+  saveXContracts(frontendAddresses, hre.network.name, { replace: true });
 
   console.log("\n✅ Anvil setup complete!");
 }

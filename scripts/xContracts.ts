@@ -136,56 +136,38 @@ export function loadDeployedAddresses(
 }
 
 /**
- * Clear the stored deployment history for a network before a fresh redeploy.
- *
- * Without this, `saveDeployedAddresses` / `saveXContracts` merge into existing
- * files, so stale keys (especially STAKING / DUO / DUOGAS from an older anvil
- * or testnet run) would survive and keep being written to ui-v2.
- *
- * Only the target mode is reset: anvil writes selfnet + legacy, public
- * networks write only their own mode file.
+ * Clear the stored local deployment record for a network before a fresh
+ * redeploy. The ui-v2 config files are intentionally NOT blanked here: a
+ * running indexer/web process importing them during a deploy would cache an
+ * empty `{}` and lose its deployed BONDING/WGAS addresses for the rest of the
+ * process lifetime. Full redeploys pass `{ replace: true }` to
+ * `saveDeployedAddresses` so the synced files are atomically replaced with
+ * only the new deployment on success.
  */
 export function clearDeployedAddresses(hreNetworkName: string): void {
   const empty: Record<string, unknown> = {};
   const deployedJson = deployedPathForNetwork(hreNetworkName);
   atomicWriteJson(deployedJson, empty);
   console.log(`[xContracts] cleared deployed addresses -> ${deployedJson}`);
-
-  const mode = xModeForNetwork(hreNetworkName);
-  if (!mode) {
-    console.log(
-      `[xContracts] skip ui-v2 clear (ephemeral network "${hreNetworkName}")`,
-    );
-    return;
-  }
-  const dir = findUiDeployedContractsDir();
-  const files = [MODE_FILES[mode]];
-  if (mode === "selfnet") {
-    files.push(LEGACY_FILE);
-  } else {
-    console.log(
-      `[xContracts] skip ui-v2 ${LEGACY_FILE} clear (selfnet fallback; not written by ${mode})`,
-    );
-  }
-  for (const file of files) {
-    const target = path.join(dir, file);
-    atomicWriteJson(target, empty);
-    console.log(`[xContracts] cleared ui-v2 -> ${target}`);
-  }
 }
 
 /**
  * Persist deployed addresses locally before syncing them to the frontend
  * config for the selected network.
+ *
+ * `opts.replace` replaces (rather than merges) the local + ui-v2 records, so
+ * stale keys from a previous deployment (STAKING, old stack addresses) are
+ * dropped atomically without ever exposing an empty config file to readers.
  */
 export function saveDeployedAddresses(
   partial: Record<string, string | undefined>,
   hreNetworkName: string,
+  opts?: { replace?: boolean },
 ): Record<string, string> {
   const clean = validateAddresses(partial);
   const deployedJson = deployedPathForNetwork(hreNetworkName);
   let existing: Record<string, unknown> = {};
-  if (existsSync(deployedJson)) {
+  if (!opts?.replace && existsSync(deployedJson)) {
     try {
       const raw = readFileSync(deployedJson, "utf-8").trim();
       // A freshly created (0-byte) per-network file is a valid "no deployment
@@ -206,7 +188,7 @@ export function saveDeployedAddresses(
   }
 
   const deployed = { ...existing, ...clean };
-  if (clean.DUOGAS === undefined) {
+  if (clean.DUOGAS === undefined && !opts?.replace) {
     const legacyDuoGas = existing.DUOGAS ?? existing.PAIR ?? existing.LP_TOKEN;
     if (typeof legacyDuoGas === "string") deployed.DUOGAS = legacyDuoGas;
   }
@@ -222,7 +204,7 @@ export function saveDeployedAddresses(
   }
   atomicWriteJson(deployedJson, deployed);
   console.log(`[xContracts] saved deployed addresses -> ${deployedJson}`);
-  saveXContracts(clean, hreNetworkName);
+  saveXContracts(clean, hreNetworkName, opts);
   return clean;
 }
 
@@ -256,6 +238,7 @@ const LEGACY_TOKEN_KEYS = ["DUO", "DUOGAS", "USDT", "PAIR", "LP_TOKEN"];
 export function saveXContracts(
   partial: Record<string, string | undefined>,
   hreNetworkName: string,
+  opts?: { replace?: boolean },
 ): Record<string, string> {
   const mode = xModeForNetwork(hreNetworkName);
   if (!mode) {
@@ -285,7 +268,10 @@ export function saveXContracts(
   }
   for (const file of files) {
     const target = path.join(dir, file);
-    const merged = { ...loadJsonObject(target), ...uiClean };
+    const merged = {
+      ...(opts?.replace ? {} : loadJsonObject(target)),
+      ...uiClean,
+    };
     for (const key of LEGACY_TOKEN_KEYS) delete merged[key];
     atomicWriteJson(target, merged);
     console.log(`[xContracts] synced ui-v2 -> ${target}`);

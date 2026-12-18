@@ -145,7 +145,7 @@ describe("xContracts ui-v2 sync", () => {
     expect(exists(X_LEGACY_FILE)).to.equal(false);
   });
 
-  it("clearDeployedAddresses resets anvil local + selfnet files only", () => {
+  it("clearDeployedAddresses clears only the local record (ui-v2 stays live)", () => {
     saveDeployedAddresses(ANVIL, "anvil");
     saveDeployedAddresses(TESTNET, "neoxTestnet");
     saveDeployedAddresses(MAINNET, "neoxMainnet");
@@ -154,13 +154,15 @@ describe("xContracts ui-v2 sync", () => {
 
     const anvilRecord = path.join(deployedDir, "deployed.anvil.json");
     expect(JSON.parse(fs.readFileSync(anvilRecord, "utf8"))).to.deep.equal({});
-    expect(read(X_MODE_FILES.selfnet)).to.deep.equal({});
-    expect(read(X_LEGACY_FILE)).to.deep.equal({});
+    // Never blank ui-v2 mid-deploy: a running indexer/web process importing it
+    // must not cache `{}` (e.g. an empty NeoX BONDING_DEPLOYER).
+    expect(read(X_MODE_FILES.selfnet)).to.deep.equal(ANVIL);
+    expect(read(X_LEGACY_FILE)).to.deep.equal(ANVIL);
     expect(read(X_MODE_FILES.testnet)).to.deep.equal(TESTNET);
     expect(read(X_MODE_FILES.mainnet)).to.deep.equal(MAINNET);
   });
 
-  it("clearDeployedAddresses resets a public mode without touching selfnet", () => {
+  it("clearDeployedAddresses clears a public local record without touching ui-v2/selfnet", () => {
     saveDeployedAddresses(ANVIL, "anvil");
     saveDeployedAddresses(TESTNET, "neoxTestnet");
 
@@ -168,12 +170,12 @@ describe("xContracts ui-v2 sync", () => {
 
     const testnetRecord = path.join(deployedDir, "deployed.testnet.json");
     expect(JSON.parse(fs.readFileSync(testnetRecord, "utf8"))).to.deep.equal({});
-    expect(read(X_MODE_FILES.testnet)).to.deep.equal({});
+    expect(read(X_MODE_FILES.testnet)).to.deep.equal(TESTNET);
     expect(read(X_MODE_FILES.selfnet)).to.deep.equal(ANVIL);
     expect(read(X_LEGACY_FILE)).to.deep.equal(ANVIL);
   });
 
-  it("re-deploy after clear drops stale STAKING / token keys", () => {
+  it("replace save drops stale STAKING / token keys atomically on successful redeploy", () => {
     saveXContracts(
       { ...ANVIL, STAKING: addr(0x58), DUO: addr(0x55), DUOGAS: addr(0x56) },
       "anvil",
@@ -184,7 +186,7 @@ describe("xContracts ui-v2 sync", () => {
     );
 
     clearDeployedAddresses("anvil");
-    saveDeployedAddresses(ANVIL, "anvil");
+    saveDeployedAddresses(ANVIL, "anvil", { replace: true });
 
     expect(read(X_MODE_FILES.selfnet)).to.deep.equal(ANVIL);
     expect(read(X_LEGACY_FILE)).to.deep.equal(ANVIL);
