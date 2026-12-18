@@ -136,6 +136,45 @@ export function loadDeployedAddresses(
 }
 
 /**
+ * Clear the stored deployment history for a network before a fresh redeploy.
+ *
+ * Without this, `saveDeployedAddresses` / `saveXContracts` merge into existing
+ * files, so stale keys (especially STAKING / DUO / DUOGAS from an older anvil
+ * or testnet run) would survive and keep being written to ui-v2.
+ *
+ * Only the target mode is reset: anvil writes selfnet + legacy, public
+ * networks write only their own mode file.
+ */
+export function clearDeployedAddresses(hreNetworkName: string): void {
+  const empty: Record<string, unknown> = {};
+  const deployedJson = deployedPathForNetwork(hreNetworkName);
+  atomicWriteJson(deployedJson, empty);
+  console.log(`[xContracts] cleared deployed addresses -> ${deployedJson}`);
+
+  const mode = xModeForNetwork(hreNetworkName);
+  if (!mode) {
+    console.log(
+      `[xContracts] skip ui-v2 clear (ephemeral network "${hreNetworkName}")`,
+    );
+    return;
+  }
+  const dir = findUiDeployedContractsDir();
+  const files = [MODE_FILES[mode]];
+  if (mode === "selfnet") {
+    files.push(LEGACY_FILE);
+  } else {
+    console.log(
+      `[xContracts] skip ui-v2 ${LEGACY_FILE} clear (selfnet fallback; not written by ${mode})`,
+    );
+  }
+  for (const file of files) {
+    const target = path.join(dir, file);
+    atomicWriteJson(target, empty);
+    console.log(`[xContracts] cleared ui-v2 -> ${target}`);
+  }
+}
+
+/**
  * Persist deployed addresses locally before syncing them to the frontend
  * config for the selected network.
  */

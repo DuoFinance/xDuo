@@ -1,7 +1,11 @@
 import hre, { ethers } from "hardhat";
 import { getRpcUrl, resolveChainByNetwork } from "../config/chains";
 import { buildTxOverrides } from "./tx";
-import { saveDeployedAddresses, loadDeployedAddresses } from "./xContracts";
+import {
+  clearDeployedAddresses,
+  saveDeployedAddresses,
+  loadDeployedAddresses,
+} from "./xContracts";
 
 const FACTORY_FQN = "contracts/UniswapV2Factory.sol:UniswapV2Factory";
 const ROUTER_FQN = "contracts/UniswapV2Router02.sol:UniswapV2Router02";
@@ -39,6 +43,24 @@ async function main() {
     const code = await ethers.provider.getCode(address);
     return Boolean(code && code !== "0x");
   };
+
+  // Guard the launch stack separately: re-running the upgrade would deploy a
+  // new DuoLaunchFactory/DuoLaunch and orphan every existing sale. Use
+  // `ALLOW_LAUNCH_REDEPLOY=1` for an intentional sale-stack reset.
+  // Check this before clearing deployment history so a refused redeploy does
+  // not wipe the existing records.
+  if (!allowLaunchRedeploy && (await hasCode(existing.DUOLAUNCH_FACTORY))) {
+    throw new Error(
+      `Refusing to replace the DuoLaunch stack on ${hre.network.name}: ` +
+        `DUOLAUNCH_FACTORY=${existing.DUOLAUNCH_FACTORY} already has code.\n` +
+        `Existing sales would be orphaned. Set ALLOW_LAUNCH_REDEPLOY=1 to override.`,
+    );
+  }
+
+  // Fresh redeploy: wipe previous per-network deployment history first so
+  // stale STAKING / DUO / DUOGAS / old stack addresses cannot survive the
+  // merge in saveDeployedAddresses / saveXContracts.
+  clearDeployedAddresses(hre.network.name);
 
   console.log("Network:", hre.network.name);
   console.log("Deployer:", deployer.address);
@@ -125,17 +147,6 @@ async function main() {
     );
   }
 
-  // Guard the launch stack separately: re-running the upgrade would deploy a
-  // new DuoLaunchFactory/DuoLaunch and orphan every existing sale. Use
-  // `ALLOW_LAUNCH_REDEPLOY=1` for an intentional sale-stack reset.
-  if (!allowLaunchRedeploy && (await hasCode(existing.DUOLAUNCH_FACTORY))) {
-    throw new Error(
-      `Refusing to replace the DuoLaunch stack on ${hre.network.name}: ` +
-        `DUOLAUNCH_FACTORY=${existing.DUOLAUNCH_FACTORY} already has code.\n` +
-        `Existing sales would be orphaned. Set ALLOW_LAUNCH_REDEPLOY=1 to override.`,
-    );
-  }
-
   // Restricted factory for DuoLaunch sale pairs. Pair code, salt and init code
   // hash are identical to the canonical factory, but only DuoLaunch can create
   // a pair. The canonical Factory/Router stay untouched.
@@ -211,6 +222,7 @@ async function main() {
       BONDING: DuoLaunchAddress,
       DUOLAUNCH_FACTORY: duoLaunchFactoryAddress,
       DUOLAUNCH_ROUTER: launchRouterAddress,
+      WGAS: chain.wgasAddress,
     },
     hre.network.name,
   );

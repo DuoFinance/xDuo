@@ -5,6 +5,7 @@ import path from "path";
 import {
   X_LEGACY_FILE,
   X_MODE_FILES,
+  clearDeployedAddresses,
   saveDeployedAddresses,
   saveXContracts,
   xModeForNetwork,
@@ -142,5 +143,54 @@ describe("xContracts ui-v2 sync", () => {
     expect(saved.BONDING).to.equal(TESTNET.BONDING);
     expect(read(X_MODE_FILES.testnet)).to.deep.equal(TESTNET);
     expect(exists(X_LEGACY_FILE)).to.equal(false);
+  });
+
+  it("clearDeployedAddresses resets anvil local + selfnet files only", () => {
+    saveDeployedAddresses(ANVIL, "anvil");
+    saveDeployedAddresses(TESTNET, "neoxTestnet");
+    saveDeployedAddresses(MAINNET, "neoxMainnet");
+
+    clearDeployedAddresses("anvil");
+
+    const anvilRecord = path.join(deployedDir, "deployed.anvil.json");
+    expect(JSON.parse(fs.readFileSync(anvilRecord, "utf8"))).to.deep.equal({});
+    expect(read(X_MODE_FILES.selfnet)).to.deep.equal({});
+    expect(read(X_LEGACY_FILE)).to.deep.equal({});
+    expect(read(X_MODE_FILES.testnet)).to.deep.equal(TESTNET);
+    expect(read(X_MODE_FILES.mainnet)).to.deep.equal(MAINNET);
+  });
+
+  it("clearDeployedAddresses resets a public mode without touching selfnet", () => {
+    saveDeployedAddresses(ANVIL, "anvil");
+    saveDeployedAddresses(TESTNET, "neoxTestnet");
+
+    clearDeployedAddresses("neoxTestnet");
+
+    const testnetRecord = path.join(deployedDir, "deployed.testnet.json");
+    expect(JSON.parse(fs.readFileSync(testnetRecord, "utf8"))).to.deep.equal({});
+    expect(read(X_MODE_FILES.testnet)).to.deep.equal({});
+    expect(read(X_MODE_FILES.selfnet)).to.deep.equal(ANVIL);
+    expect(read(X_LEGACY_FILE)).to.deep.equal(ANVIL);
+  });
+
+  it("re-deploy after clear drops stale STAKING / token keys", () => {
+    saveXContracts(
+      { ...ANVIL, STAKING: addr(0x58), DUO: addr(0x55), DUOGAS: addr(0x56) },
+      "anvil",
+    );
+    saveDeployedAddresses(
+      { STAKING: addr(0x58), DUO: addr(0x55), DUOGAS: addr(0x56) },
+      "anvil",
+    );
+
+    clearDeployedAddresses("anvil");
+    saveDeployedAddresses(ANVIL, "anvil");
+
+    expect(read(X_MODE_FILES.selfnet)).to.deep.equal(ANVIL);
+    expect(read(X_LEGACY_FILE)).to.deep.equal(ANVIL);
+    const record = JSON.parse(
+      fs.readFileSync(path.join(deployedDir, "deployed.anvil.json"), "utf8"),
+    );
+    expect(record).to.deep.equal(ANVIL);
   });
 });

@@ -2,7 +2,7 @@ import hre from "hardhat";
 const { ethers } = hre;
 import * as fs from "fs";
 import { ANVIL_DEPLOYED_PATH, MAINNET_DEPLOYED_PATH } from "./addresses";
-import { saveXContracts } from "../xContracts";
+import { clearDeployedAddresses, saveXContracts } from "../xContracts";
 
 function readJson(file: string): Record<string, unknown> {
   try {
@@ -70,6 +70,10 @@ async function main() {
   }
   console.log("1. Using WGAS from fork:", wgasAddr, "(code: OK)");
 
+  // Fresh redeploy: clear old anvil deployment history (including stale
+  // STAKING / token keys) before deploying this chain's contracts.
+  clearDeployedAddresses(hre.network.name);
+
   // 2. Deploy Factory
   console.log("2. Deploying UniswapV2Factory...");
   const Factory = await ethers.getContractFactory("contracts/UniswapV2Factory.sol:UniswapV2Factory");
@@ -135,7 +139,6 @@ async function main() {
     DUOLAUNCH_FACTORY: launchFactoryAddr,
     DUOLAUNCH_ROUTER: launchRouterAddr,
     WGAS: wgasAddr,
-    STAKING: typeof previousAnvil.STAKING === "string" ? previousAnvil.STAKING : "",
   };
   fs.writeFileSync(ANVIL_DEPLOYED_PATH, JSON.stringify(saved, null, 2) + "\n");
   console.log(`\n8. Saved ${ANVIL_DEPLOYED_PATH}`);
@@ -148,10 +151,6 @@ async function main() {
     DUOLAUNCH_ROUTER: launchRouterAddr,
     WGAS: wgasAddr,
   };
-  const stakingAddress = pickAddress(previousAnvil.STAKING);
-  if (stakingAddress) {
-    frontendAddresses.STAKING = stakingAddress;
-  }
   saveXContracts(frontendAddresses, hre.network.name);
 
   console.log("\n✅ Anvil setup complete!");
