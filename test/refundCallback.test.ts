@@ -3,8 +3,10 @@ import { ethers } from "hardhat";
 import {
   DuoLaunch__factory,
   DuoLaunchFactory__factory,
+  GasHeavyWallet__factory,
   GraduationRefundObserver__factory,
   RefundRejector__factory,
+  TokenTemplate__factory,
   UniswapV2Factory__factory,
 } from "../typechain-types";
 
@@ -111,5 +113,41 @@ describe("DuoLaunch refund callback", function () {
     expect(await observer.sawGraduated()).to.equal(true);
     expect(await observer.currentPriceReverted()).to.equal(true);
     expect(await observer.gasRaisedAtCallback()).to.be.gte(TARGET);
+  });
+
+  it("delivers a graduation refund to a contract wallet whose receive burns >300k gas", async function () {
+    const wallet = await new GasHeavyWallet__factory(owner).deploy();
+    await wallet.waitForDeployment();
+    const token = TokenTemplate__factory.connect(tokenAddr, owner);
+
+    await wallet.buy(await duoLaunch.getAddress(), tokenAddr, {
+      value: TARGET * 2n,
+    });
+
+    const sale = await duoLaunch.getSale(tokenAddr);
+    expect(sale.graduated).to.equal(true);
+    expect(await token.balanceOf(await wallet.getAddress())).to.equal(
+      ethers.parseEther("800000000"),
+    );
+    expect(await wallet.sink()).to.equal(100);
+  });
+
+  it("delivers sell proceeds to a contract wallet whose receive burns >300k gas", async function () {
+    const wallet = await new GasHeavyWallet__factory(owner).deploy();
+    await wallet.waitForDeployment();
+    const walletAddr = await wallet.getAddress();
+    const token = TokenTemplate__factory.connect(tokenAddr, owner);
+
+    await wallet.buy(await duoLaunch.getAddress(), tokenAddr, {
+      value: ethers.parseEther("10"),
+    });
+    const bal = await token.balanceOf(walletAddr);
+    expect(bal).to.be.gt(0n);
+
+    await wallet.sell(await duoLaunch.getAddress(), tokenAddr, bal);
+
+    expect(await token.balanceOf(walletAddr)).to.equal(0n);
+    expect(await ethers.provider.getBalance(walletAddr)).to.be.gt(0n);
+    expect(await wallet.sink()).to.equal(100);
   });
 });

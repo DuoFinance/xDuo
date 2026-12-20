@@ -154,8 +154,11 @@ contract DuoLaunch is IDuo, ReentrancyGuard {
         // 5. Transfer tokens from seller
         IERC20(token).safeTransferFrom(msg.sender, address(this), tokensIn);
 
-        // 6. Transfer GAS to seller (gas limited to prevent griefing)
-        (bool ok, ) = msg.sender.call{value: GASOutForSeller, gas: 100_000}("");
+        // 6. Transfer GAS to seller. Forward all remaining gas: the seller is
+        //    msg.sender (only their own tx is at stake), state is final, and
+        //    nonReentrant blocks reentry. A fixed 100k cap would break smart
+        //    contract wallets whose receive logic needs more gas.
+        (bool ok, ) = msg.sender.call{value: GASOutForSeller}("");
         require(ok, "GAS_TRANSFER_FAILED");
 
         // 7. Transfer protocol fee to feeTo. Fee delivery is non-blocking so a
@@ -330,15 +333,18 @@ contract DuoLaunch is IDuo, ReentrancyGuard {
         // 8. Refund overpaid GAS. The buyer is the caller, so a rejected refund
         //    can only revert this buyer's own buy; it cannot block graduation
         //    for anyone else. Revert instead of silently swallowing user funds.
-        //    The contract balance still holds GASInOriginal - GASRaised here,
-        //    which covers fee + refund because _graduate only wraps GASRaised.
+        //    Forward all remaining gas (same policy as sell): a fixed cap breaks
+        //    smart contract wallets with heavier receive logic. The contract
+        //    balance still holds GASInOriginal - GASRaised here, which covers
+        //    fee + refund because _graduate only wraps GASRaised.
         if (refund > 0) {
-            (bool refund_Ok, ) = buyer.call{value: refund, gas: 300_000}("");
+            (bool refund_Ok, ) = buyer.call{value: refund}("");
             require(refund_Ok, "REFUND_FAILED");
         }
 
-        // 9. Transfer protocol fee to feeTo. Non-blocking: a broken feeTo must
-        //    not halt buying or graduation.
+        // 9. Transfer protocol fee to feeTo. Keep this one bounded and
+        //    non-blocking: feeTo is an external protocol recipient and must not
+        //    be able to exhaust the buyer's gas or halt graduation.
         if (fee > 0) {
             (bool feeOk, ) = feeTo.call{value: fee, gas: 100_000}("");
             if (!feeOk) {

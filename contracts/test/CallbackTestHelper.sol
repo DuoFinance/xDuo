@@ -437,3 +437,27 @@ contract GraduationRefundObserver {
         currentPriceReverted = !priceOk;
     }
 }
+
+/// @dev Contract wallet whose receive deliberately burns >300k gas. Both
+///      buyer refunds and seller proceeds must still be delivered.
+contract GasHeavyWallet {
+    uint256 public sink;
+
+    receive() external payable {
+        for (uint256 i = 1; i <= 100; i++) {
+            sink = i;
+        }
+    }
+
+    function buy(address duoLaunch, address token) external payable {
+        IDuoLaunchBuy(duoLaunch).buy{value: msg.value}(token, 0);
+    }
+
+    function sell(address duoLaunch, address token, uint256 amount) external {
+        IERC20(token).approve(duoLaunch, amount);
+        (bool ok, ) = duoLaunch.call(
+            abi.encodeWithSignature("sell(address,uint256,uint256)", token, amount, 0)
+        );
+        require(ok, "SELL_FAILED");
+    }
+}
