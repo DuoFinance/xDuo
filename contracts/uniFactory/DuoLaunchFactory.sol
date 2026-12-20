@@ -4,6 +4,10 @@ pragma solidity =0.5.16;
 import '../interfaces/IUniswapV2Factory.sol';
 import '../UniswapV2Pair.sol';
 
+interface IDuoLaunchFactoryView {
+    function uniswapFactory() external view returns (address);
+}
+
 /// @title DuoLaunchFactory
 /// @notice Canonical Uniswap V2 factory clone with pair creation restricted to
 ///         the DuoLaunch contract. Pair code, salt and init code hash are
@@ -32,11 +36,25 @@ contract DuoLaunchFactory is IUniswapV2Factory {
         return allPairs.length;
     }
 
-    /// @notice One-time wiring of the only contract allowed to create pairs.
+    /// @notice Wiring of the only contract allowed to create pairs. Can be
+    ///         corrected until the first pair exists (typo recovery); once a
+    ///         pair exists the wiring is immutable so existing sales keep
+    ///         their graduation path.
+    function isContract(address account) internal view returns (bool) {
+        uint256 size;
+        assembly { size := extcodesize(account) }
+        return size > 0;
+    }
+
     function setDuoLaunch(address _duoLaunch) external {
         require(msg.sender == feeToSetter, 'UniswapV2: FORBIDDEN');
-        require(duoLaunch == address(0), 'UniswapV2: ALREADY_SET');
         require(_duoLaunch != address(0), 'UniswapV2: ZERO_ADDRESS');
+        require(duoLaunch == address(0) || allPairs.length == 0, 'UniswapV2: ALREADY_SET');
+        require(isContract(_duoLaunch), 'UniswapV2: NOT_CONTRACT');
+        require(
+            IDuoLaunchFactoryView(_duoLaunch).uniswapFactory() == address(this),
+            'UniswapV2: WRONG_FACTORY'
+        );
         duoLaunch = _duoLaunch;
     }
 
@@ -75,6 +93,9 @@ contract DuoLaunchFactory is IUniswapV2Factory {
 
     function setFeeToSetter(address _feeToSetter) external {
         require(msg.sender == feeToSetter, 'UniswapV2: FORBIDDEN');
+        // Zero would renounce the role before setDuoLaunch and permanently
+        // brick pair creation.
+        require(_feeToSetter != address(0), 'UniswapV2: ZERO_ADDRESS');
         feeToSetter = _feeToSetter;
     }
 }

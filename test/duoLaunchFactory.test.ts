@@ -161,16 +161,87 @@ describe("DuoLaunchFactory — migration pair isolation", function () {
     ).to.be.revertedWith("UniswapV2: ONLY_DUOLAUNCH");
   });
 
-  it("one-time wiring cannot be replaced and gates sale creation", async function () {
+  it("rejects EOA and wrong-factory duoLaunch wiring", async function () {
+    const fresh = await new DuoLaunchFactory__factory(owner).deploy(
+      owner.address,
+      await canonicalFactory.getAddress(),
+    );
+    await fresh.waitForDeployment();
+
+    await expect(
+      fresh.setDuoLaunch(ethers.ZeroAddress),
+    ).to.be.revertedWith("UniswapV2: ZERO_ADDRESS");
+    await expect(
+      fresh.setDuoLaunch(user.address),
+    ).to.be.revertedWith("UniswapV2: NOT_CONTRACT");
+    // duoLaunch is a real contract but was constructed for launchFactory.
+    await expect(
+      fresh.setDuoLaunch(await duoLaunch.getAddress()),
+    ).to.be.revertedWith("UniswapV2: WRONG_FACTORY");
+
+    const freshLaunch = await new DuoLaunch__factory(owner).deploy(
+      await fresh.getAddress(),
+      await weth.getAddress(),
+    );
+    await freshLaunch.waitForDeployment();
+    await fresh.setDuoLaunch(await freshLaunch.getAddress());
+    expect(await fresh.duoLaunch()).to.equal(await freshLaunch.getAddress());
+  });
+
+  it("allows correcting duoLaunch before the first pair, then locks it", async function () {
     await expect(
       launchFactory.connect(attacker).setDuoLaunch(attacker.address),
     ).to.be.revertedWith("UniswapV2: FORBIDDEN");
-    await expect(
-      launchFactory.setDuoLaunch(user.address),
-    ).to.be.revertedWith("UniswapV2: ALREADY_SET");
 
-    // A DuoLaunch wired to a factory without its one-time DuoLaunch address
-    // cannot open a sale.
+    const altLaunch = await new DuoLaunch__factory(owner).deploy(
+      await launchFactory.getAddress(),
+      await weth.getAddress(),
+    );
+    await altLaunch.waitForDeployment();
+
+    // A wrong-but-valid DuoLaunch contract for this factory can be corrected
+    // while no pair exists yet.
+    await launchFactory.setDuoLaunch(await altLaunch.getAddress());
+    expect(await launchFactory.duoLaunch()).to.equal(await altLaunch.getAddress());
+    await launchFactory.setDuoLaunch(await duoLaunch.getAddress());
+    expect(await launchFactory.duoLaunch()).to.equal(await duoLaunch.getAddress());
+
+    // After the first pair is created the wiring is immutable.
+    await graduate(owner);
+    await expect(
+      launchFactory.setDuoLaunch(await altLaunch.getAddress()),
+    ).to.be.revertedWith("UniswapV2: ALREADY_SET");
+  });
+
+  it("rejects zero feeToSetter so wiring cannot be bricked", async function () {
+    const fresh = await new DuoLaunchFactory__factory(owner).deploy(
+      owner.address,
+      await canonicalFactory.getAddress(),
+    );
+    await fresh.waitForDeployment();
+    const freshLaunch = await new DuoLaunch__factory(owner).deploy(
+      await fresh.getAddress(),
+      await weth.getAddress(),
+    );
+    await freshLaunch.waitForDeployment();
+
+    await expect(
+      fresh.setFeeToSetter(ethers.ZeroAddress),
+    ).to.be.revertedWith("UniswapV2: ZERO_ADDRESS");
+
+    // Rotating to a non-zero setter still lets the new setter wire DuoLaunch.
+    await fresh.setFeeToSetter(user.address);
+    expect(await fresh.feeToSetter()).to.equal(user.address);
+    await expect(
+      fresh.connect(owner).setDuoLaunch(await freshLaunch.getAddress()),
+    ).to.be.revertedWith("UniswapV2: FORBIDDEN");
+    await fresh.connect(user).setDuoLaunch(await freshLaunch.getAddress());
+    expect(await fresh.duoLaunch()).to.equal(await freshLaunch.getAddress());
+  });
+
+  it("gates sale creation before duoLaunch is wired", async function () {
+    // A DuoLaunch wired to a factory without its DuoLaunch address cannot open
+    // a sale; correcting the factory wiring restores createSale.
     const unwired = await new DuoLaunchFactory__factory(owner).deploy(
       owner.address,
       await canonicalFactory.getAddress(),
@@ -194,6 +265,20 @@ describe("DuoLaunchFactory — migration pair isolation", function () {
         "",
       ),
     ).to.be.revertedWith("FACTORY_NOT_WIRED");
+
+    await unwired.setDuoLaunch(await strandedLaunch.getAddress());
+    await expect(
+      strandedLaunch.createSale(
+        "Recovered",
+        "REC",
+        GRADUATION_BPS,
+        TARGET_RAISE,
+        "",
+        "",
+        "",
+        "",
+      ),
+    ).to.emit(strandedLaunch, "SaleCreated");
   });
 
   it("ignores a pre-seeded canonical-factory pair", async function () {
