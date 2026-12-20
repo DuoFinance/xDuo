@@ -3,6 +3,7 @@ import { ethers } from "hardhat";
 import {
   DuoLaunch__factory,
   DuoLaunchFactory__factory,
+  GraduationRefundObserver__factory,
   RefundRejector__factory,
   UniswapV2Factory__factory,
 } from "../typechain-types";
@@ -96,5 +97,19 @@ describe("DuoLaunch refund callback", function () {
     expect(
       await ethers.provider.getBalance(await duoLaunch.getAddress()),
     ).to.equal(0n);
+  });
+
+  it("exposes the graduated state before the buyer refund callback runs", async function () {
+    const observer = await new GraduationRefundObserver__factory(owner).deploy();
+    await observer.waitForDeployment();
+
+    await observer.observe(await duoLaunch.getAddress(), tokenAddr, {
+      value: TARGET * 2n,
+    });
+
+    expect(await observer.callbackTriggered()).to.equal(true);
+    expect(await observer.sawGraduated()).to.equal(true);
+    expect(await observer.currentPriceReverted()).to.equal(true);
+    expect(await observer.gasRaisedAtCallback()).to.be.gte(TARGET);
   });
 });

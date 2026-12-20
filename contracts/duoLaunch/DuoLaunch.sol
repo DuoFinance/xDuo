@@ -286,6 +286,14 @@ contract DuoLaunch is IDuo, ReentrancyGuard {
             if (feeTo != address(0)) {
                 uint256 denom = Constants.FEE_DENOMINATOR - Constants.FEE_FACTOR;
                 uint256 GASInTotal = (GASInEffective * Constants.FEE_DENOMINATOR + denom - 1) / denom;
+                // At the exact graduation boundary the floor-fee input can be
+                // 1-2 wei below this ceiling gross split. GASInEffective is
+                // still covered (getAmountIn <= the caller's net input), so
+                // clamp the recomputed total to the original msg.value rather
+                // than underflowing `refund`.
+                if (GASInTotal > GASInOriginal) {
+                    GASInTotal = GASInOriginal;
+                }
                 fee = GASInTotal - GASInEffective;
                 refund = GASInOriginal - GASInTotal;
             } else {
@@ -305,30 +313,37 @@ contract DuoLaunch is IDuo, ReentrancyGuard {
         // 6. Transfer tokens to buyer
         IERC20(token).safeTransfer(buyer, tokensOut);
 
-        // 7. Refund overpaid GAS. The buyer is the caller, so a rejected refund
+        emit TokensPurchased(buyer, token, GASInEffective + fee, tokensOut);
+
+        // 7. The token allocation is the single graduation boundary. Complete
+        //    graduation BEFORE any buyer/feeTo callbacks below: callbacks can
+        //    inspect public views, so they must observe the final graduated
+        //    state and deployed pair, not the intermediate cap-reached state
+        //    (tokensSold == maxTokens with graduated == false).
+        //    targetRaise configures the curve and its expected proceeds, while
+        //    this condition keeps the sold supply deterministic despite
+        //    integer rounding.
+        if (s.tokensSold >= maxTokens) {
+            _graduate(token);
+        }
+
+        // 8. Refund overpaid GAS. The buyer is the caller, so a rejected refund
         //    can only revert this buyer's own buy; it cannot block graduation
         //    for anyone else. Revert instead of silently swallowing user funds.
+        //    The contract balance still holds GASInOriginal - GASRaised here,
+        //    which covers fee + refund because _graduate only wraps GASRaised.
         if (refund > 0) {
             (bool refund_Ok, ) = buyer.call{value: refund, gas: 300_000}("");
             require(refund_Ok, "REFUND_FAILED");
         }
 
-        // 8. Transfer protocol fee to feeTo. Non-blocking: a broken feeTo must
+        // 9. Transfer protocol fee to feeTo. Non-blocking: a broken feeTo must
         //    not halt buying or graduation.
         if (fee > 0) {
             (bool feeOk, ) = feeTo.call{value: fee, gas: 100_000}("");
             if (!feeOk) {
                 emit FeeTransferFailed(feeTo, fee);
             }
-        }
-
-        emit TokensPurchased(buyer, token, GASInEffective + fee, tokensOut);
-
-        // 9. The token allocation is the single graduation boundary. targetRaise
-        //    configures the curve and its expected proceeds, while this condition
-        //    keeps the sold supply deterministic despite integer rounding.
-        if (s.tokensSold >= maxTokens) {
-            _graduate(token);
         }
     }
 

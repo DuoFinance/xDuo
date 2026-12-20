@@ -120,6 +120,47 @@ describe("feeTo: protocol fee on buy/sell", function () {
       expect(eventGASIn).to.equal(GASIn);
     });
 
+    it("createAndBuy at the exact graduation boundary does not underflow refund rounding", async function () {
+      const targetRaise = ethers.parseEther("1000");
+      const maxTokens = ethers.parseEther("800000000");
+      // Old UI exact-boundary gross gas (1 wei below the contract's ceiling
+      // split). The floor-fee path reaches the cap, then the cap branch
+      // recomputes GASInTotal = value + 1; refund must clamp instead of
+      // reverting with Panic(0x11).
+      const value = 1000300090027008102430n;
+      const feeBefore = await ethers.provider.getBalance(feeRecipient.address);
+
+      const tx = await duoLaunch.createAndBuy(
+        "Edge",
+        "EDGE",
+        8000n,
+        targetRaise,
+        maxTokens,
+        "",
+        "",
+        "",
+        "",
+        { value }
+      );
+      const receipt = await tx.wait();
+      const log = receipt!.logs
+        .map((l: any) => {
+          try {
+            return duoLaunch.interface.parseLog(l);
+          } catch {
+            return null;
+          }
+        })
+        .find((p: any) => p?.name === "SaleCreated");
+      const edgeToken = TokenTemplate__factory.connect(log!.args.token, owner);
+
+      const sale = await duoLaunch.getSale(await edgeToken.getAddress());
+      expect(sale.graduated).to.equal(true);
+      expect(await edgeToken.balanceOf(owner.address)).to.equal(maxTokens);
+      const feeAfter = await ethers.provider.getBalance(feeRecipient.address);
+      expect(feeAfter - feeBefore).to.equal(value - 1000000000000000000000n);
+    });
+
     it("no fee when feeTo is zero address", async function () {
       // Turn off feeTo
       await canonicalFactory.connect(owner).setFeeTo(ethers.ZeroAddress);

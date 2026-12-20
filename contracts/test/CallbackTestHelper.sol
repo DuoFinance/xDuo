@@ -388,3 +388,52 @@ contract RefundRejector {
         IDuoLaunchBuy(duoLaunch).buy{value: msg.value}(token, 0);
     }
 }
+
+/// @dev Records the sale view state observed from inside the overpayment
+///      refund callback. A graduation buy must expose graduated=true and the
+///      SALE_GRADUATED price behavior before any callback runs.
+contract GraduationRefundObserver {
+    address public duoLaunch;
+    address public token;
+    bool public callbackTriggered;
+    bool public sawGraduated;
+    bool public currentPriceReverted;
+    uint256 public gasRaisedAtCallback;
+    uint256 public tokensSoldAtCallback;
+
+    function observe(address duoLaunch_, address token_) external payable {
+        duoLaunch = duoLaunch_;
+        token = token_;
+        IDuoLaunchBuy(duoLaunch).buy{value: msg.value}(token, 0);
+    }
+
+    receive() external payable {
+        if (callbackTriggered) return;
+        callbackTriggered = true;
+        (bool ok, bytes memory data) = duoLaunch.staticcall(
+            abi.encodeWithSignature("getSale(address)", token)
+        );
+        if (ok && data.length >= 256) {
+            (
+                ,
+                uint256 sold,
+                uint256 raised,
+                ,
+                ,
+                ,
+                ,
+                bool graduated
+            ) = abi.decode(
+                data,
+                (address, uint256, uint256, uint256, uint256, uint256, uint256, bool)
+            );
+            tokensSoldAtCallback = sold;
+            gasRaisedAtCallback = raised;
+            sawGraduated = graduated;
+        }
+        (bool priceOk, ) = duoLaunch.staticcall(
+            abi.encodeWithSignature("getCurrentPrice(address)", token)
+        );
+        currentPriceReverted = !priceOk;
+    }
+}
