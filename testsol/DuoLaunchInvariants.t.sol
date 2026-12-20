@@ -94,6 +94,47 @@ contract EthRejecter {
     receive() external payable { revert("ETH_REJECTED"); }
 }
 
+/// @dev Buyer that records the sale views seen inside the graduation refund
+///      callback and checks the callback-visible state is already graduated.
+contract CapRefundProbe {
+    address public pump;
+    address public token;
+    bool public callbackSeen;
+    bool public graduatedInCallback;
+    bool public priceRevertedInCallback;
+    uint256 public gasRaisedInCallback;
+    uint256 public refundReceived;
+
+    function buy(address pump_, address token_) external payable {
+        pump = pump_;
+        token = token_;
+        (bool ok, ) = pump_.call{value: msg.value}(
+            abi.encodeWithSignature("buy(address,uint256)", token_, 0)
+        );
+        require(ok, "BUY_FAILED");
+    }
+
+    receive() external payable {
+        callbackSeen = true;
+        refundReceived += msg.value;
+        (bool ok, bytes memory data) = pump.staticcall(
+            abi.encodeWithSignature("getSale(address)", token)
+        );
+        if (ok && data.length >= 256) {
+            (, , uint256 raised, , , , , bool graduated) = abi.decode(
+                data,
+                (address, uint256, uint256, uint256, uint256, uint256, uint256, bool)
+            );
+            gasRaisedInCallback = raised;
+            graduatedInCallback = graduated;
+        }
+        (bool priceOk, ) = pump.staticcall(
+            abi.encodeWithSignature("getCurrentPrice(address)", token)
+        );
+        priceRevertedInCallback = !priceOk;
+    }
+}
+
 // ─── Thin wrapper to call CurveMath via external call ───────
 contract CurveMathCaller {
     function getAmountOut(uint256 a, uint256 b, uint256 c) external pure returns (uint256) {
@@ -1189,6 +1230,100 @@ contract DuoLaunchInvariants is Test {
 
         assertTrue(attacker.attackAttempted(), "reentrancy should be attempted");
         assertTrue(attacker.attackReverted(), "reentrancy should be blocked by nonReentrant");
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //  FUZZ: cap-path conservation + refund-callback view state
+    //  GASInEffective + fee + refund == msg.value
+    // ══════════════════════════════════════════════════════════
+
+    function testFuzz_CapPath_ConservationAndCallbackViews(
+        uint256 bpsRaw,
+        uint256 targetRaw,
+        uint256 overpayRaw,
+        bool feeOn
+    ) public {
+        uint256 bps = 6000 + (bpsRaw % 4000); // 6000..9999
+        uint256 targetRaise = 0.01 ether + (targetRaw % 1000 ether);
+        uint256 overpay = 1 + (overpayRaw % 100 ether);
+
+        address feeRecipient = address(0xFEE);
+        factory.setFeeTo(feeOn ? feeRecipient : address(0));
+
+        uint256 twoPminusOne = 2 * bps - 10000;
+        uint256 vToken =
+            Constants.TOTAL_SUPPLY * bps * bps / (10000 * twoPminusOne);
+        uint256 vGas = targetRaise * (10000 - bps) / twoPminusOne;
+        uint256 maxTokens = Constants.TOTAL_SUPPLY * bps / 10000;
+        uint256 netRequired = CurveMath.getAmountIn(vGas, vToken, maxTokens);
+        uint256 grossRequired = netRequired;
+        if (feeOn) {
+            uint256 denom = 10000 - 3;
+            grossRequired =
+                (netRequired * 10000 + denom - 1) / denom;
+        }
+        uint256 totalValue = grossRequired + overpay;
+
+        vm.prank(alice);
+        address saleToken = pump.createSale(
+            "CapFuzz",
+            "CAPF",
+            bps,
+            targetRaise,
+            "",
+            "",
+            "",
+            ""
+        );
+
+        CapRefundProbe probe = new CapRefundProbe();
+        uint256 feeBefore = feeRecipient.balance;
+        vm.prank(alice);
+        probe.buy{value: totalValue}(address(pump), saleToken);
+
+        (
+            ,
+            uint256 tokensSold,
+            uint256 gasRaised,
+            ,
+            ,
+            ,
+            ,
+            bool graduated
+        ) = pump.getSale(saleToken);
+        assertTrue(graduated, "cap path must graduate");
+        assertEq(tokensSold, maxTokens, "full graduation allocation sold");
+
+        address pairAddr = factory.getPair(saleToken, address(weth));
+        assertTrue(pairAddr != address(0), "pair must exist after graduation");
+        assertEq(address(pump).balance, 0, "pump must not retain GAS");
+
+        // Gross input must be conserved across the curve, protocol fee, refund.
+        uint256 feePaid = feeRecipient.balance - feeBefore;
+        uint256 refundPaid = probe.refundReceived();
+        assertEq(gasRaised, netRequired, "curve effective GAS mismatch");
+        assertEq(refundPaid, overpay, "refund must equal overpayment");
+        assertEq(
+            gasRaised + feePaid + refundPaid,
+            totalValue,
+            "GASInEffective + fee + refund == msg.value"
+        );
+        if (feeOn) {
+            assertEq(feePaid, grossRequired - netRequired, "fee split mismatch");
+        } else {
+            assertEq(feePaid, 0, "fee must be zero when feeTo is disabled");
+        }
+
+        // The refund callback must observe final graduated state, not the
+        // intermediate cap-reached state.
+        assertTrue(probe.callbackSeen(), "refund callback not invoked");
+        assertTrue(probe.graduatedInCallback(), "callback saw graduated=false");
+        assertTrue(probe.priceRevertedInCallback(), "callback getCurrentPrice succeeded");
+        assertEq(
+            probe.gasRaisedInCallback(),
+            gasRaised,
+            "callback saw pre-final GASRaised"
+        );
     }
 }
 
