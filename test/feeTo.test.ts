@@ -2,8 +2,8 @@ import { expect } from "chai";
 import { ethers } from "hardhat";
 import type { DuoLaunch, TokenTemplate, UniswapV2Factory } from "../typechain-types";
 import {
-  DuoLaunch__factory, DuoLaunchFactory__factory, TokenTemplate__factory,
-  UniswapV2Factory__factory, UniswapV2Router02__factory,
+  DuoLaunch__factory, DuoLaunchFactory__factory, RefundRejector__factory,
+  TokenTemplate__factory, UniswapV2Factory__factory, UniswapV2Router02__factory,
 } from "../typechain-types";
 
 describe("feeTo: protocol fee on buy/sell", function () {
@@ -161,6 +161,31 @@ describe("feeTo: protocol fee on buy/sell", function () {
       expect(feeAfter - feeBefore).to.equal(value - 1000000000000000000000n);
     });
 
+    it("buy is not blocked when feeTo rejects GAS and emits FeeTransferFailed", async function () {
+      const rejector = await new RefundRejector__factory(owner).deploy();
+      await rejector.waitForDeployment();
+      const rejectorAddr = await rejector.getAddress();
+      await canonicalFactory.connect(owner).setFeeTo(rejectorAddr);
+
+      const GASIn = ethers.parseEther("100");
+      const expectedFee = GASIn * FEE_FACTOR / FEE_DENOMINATOR;
+      const launchAddr = await duoLaunch.getAddress();
+      const balanceBefore = await ethers.provider.getBalance(launchAddr);
+
+      const tx = await duoLaunch.connect(user1).buy(tokenAddr, 0n, { value: GASIn });
+      await tx.wait();
+
+      await expect(tx)
+        .to.emit(duoLaunch, "FeeTransferFailed")
+        .withArgs(rejectorAddr, expectedFee);
+      // Failed fee stays in the contract; the curve contribution is also held
+      // until graduation, so the full GASIn remains here after this buy.
+      expect(await ethers.provider.getBalance(launchAddr)).to.equal(
+        balanceBefore + GASIn
+      );
+      expect(await token.balanceOf(user1.address)).to.be.gt(0n);
+    });
+
     it("no fee when feeTo is zero address", async function () {
       // Turn off feeTo
       await canonicalFactory.connect(owner).setFeeTo(ethers.ZeroAddress);
@@ -244,6 +269,34 @@ describe("feeTo: protocol fee on buy/sell", function () {
       const eventGASOut = log!.args.GASOut as bigint;
 
       expect(eventGASOut).to.equal(expectedGASOut);
+    });
+
+    it("sell is not blocked when feeTo rejects GAS and emits FeeTransferFailed", async function () {
+      const rejector = await new RefundRejector__factory(owner).deploy();
+      await rejector.waitForDeployment();
+      const rejectorAddr = await rejector.getAddress();
+      await canonicalFactory.connect(owner).setFeeTo(rejectorAddr);
+
+      const bal = await token.balanceOf(user1.address);
+      await token.connect(user1).approve(await duoLaunch.getAddress(), bal);
+      const launchAddr = await duoLaunch.getAddress();
+      const balanceBefore = await ethers.provider.getBalance(launchAddr);
+
+      const tx = await duoLaunch.connect(user1).sell(tokenAddr, bal, 0n);
+      const rc = await tx.wait();
+      const soldLog = rc!.logs
+        .map((l: any) => { try { return duoLaunch.interface.parseLog(l); } catch { return null; } })
+        .find((p: any) => p?.name === "TokensSold");
+      const expectedFee = (soldLog!.args.GASOut as bigint) * FEE_FACTOR / FEE_DENOMINATOR;
+
+      await expect(tx)
+        .to.emit(duoLaunch, "FeeTransferFailed")
+        .withArgs(rejectorAddr, expectedFee);
+      // Seller got GASOut - fee; the failed fee stays in the contract.
+      expect(await ethers.provider.getBalance(launchAddr)).to.equal(
+        balanceBefore - (soldLog!.args.GASOut as bigint) + expectedFee
+      );
+      expect(await token.balanceOf(user1.address)).to.equal(0n);
     });
 
     it("no fee on sell when feeTo is zero address", async function () {
