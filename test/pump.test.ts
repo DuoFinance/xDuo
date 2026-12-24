@@ -60,6 +60,57 @@ describe("DuoLaunch — static functions", function () {
     });
   });
 
+  describe("name validation", function () {
+    const graduationBps = 8000n;
+    const targetRaise = ethers.parseEther("1000");
+
+    it("accepts a non-empty name up to 64 UTF-8 bytes", async function () {
+      await expect(
+        duoLaunch.createSale("A", "ONE", graduationBps, targetRaise, "", "", "", "")
+      ).to.emit(duoLaunch, "SaleCreated");
+      await expect(
+        duoLaunch.createSale("A".repeat(64), "MAX", graduationBps, targetRaise, "", "", "", "")
+      ).to.emit(duoLaunch, "SaleCreated");
+      // 21 Chinese chars * 3 bytes + 1 ASCII byte = 64 bytes.
+      await expect(
+        duoLaunch.createSale(`${"测".repeat(21)}A`, "UTF", graduationBps, targetRaise, "", "", "", "")
+      ).to.emit(duoLaunch, "SaleCreated");
+    });
+
+    it("rejects an empty name", async function () {
+      await expect(
+        duoLaunch.createSale("", "EMPTY", graduationBps, targetRaise, "", "", "", "")
+      ).to.be.revertedWith("INVALID_NAME");
+    });
+
+    it("rejects names longer than 64 UTF-8 bytes", async function () {
+      await expect(
+        duoLaunch.createSale("A".repeat(65), "LONG", graduationBps, targetRaise, "", "", "", "")
+      ).to.be.revertedWith("INVALID_NAME");
+      // 22 Chinese chars = 66 bytes.
+      await expect(
+        duoLaunch.createSale("测".repeat(22), "CJK", graduationBps, targetRaise, "", "", "", "")
+      ).to.be.revertedWith("INVALID_NAME");
+    });
+
+    it("enforces the name limit in createAndBuy too", async function () {
+      await expect(
+        duoLaunch.createAndBuy(
+          "A".repeat(65),
+          "LONG",
+          graduationBps,
+          targetRaise,
+          0n,
+          "",
+          "",
+          "",
+          "",
+          { value: ethers.parseEther("1") }
+        )
+      ).to.be.revertedWith("INVALID_NAME");
+    });
+  });
+
   describe("symbol validation", function () {
     const graduationBps = 8000n;
     const targetRaise = ethers.parseEther("1000");

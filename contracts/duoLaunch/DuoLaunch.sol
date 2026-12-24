@@ -183,6 +183,17 @@ contract DuoLaunch is IDuo, ReentrancyGuard {
         uint256 targetRaise,
         address creator
     ) internal returns (address token) {
+        // Mirror the N3 bonding curve: non-empty and at most 64 bytes. The UI
+        // already requires a non-empty name, but createSale/createAndBuy are
+        // public, and unbounded metadata bloats deployment and explorer/UI
+        // storage. EVM strings are capped in UTF-8 bytes, which is stricter
+        // than N3's UTF-16 code-unit limit for non-ASCII names.
+        bytes memory nameBytes = bytes(name);
+        require(
+            nameBytes.length > 0 && nameBytes.length <= 64,
+            "INVALID_NAME"
+        );
+
         // Mirror the N3 bonding curve: 1-8 chars from [A-Za-z0-9_-]. The UI
         // already enforces this, but createSale/createAndBuy are public, and
         // an unbounded symbol breaks pair naming and wallet/explorer layouts.
